@@ -1,0 +1,261 @@
+{
+  "actions": [
+    "Draw",
+    "DrawDiscard",
+    "Play",
+    "Discard",
+    "Win",
+    "Lose",
+    "Taunt",
+    "OneCard",
+    "Groan",
+    "YourTurn",
+    "Opening",
+    "Idle",
+    "React"
+  ],
+  "audiences": ["toMe", "toShirley", "toJim", "toAll"],
+  "shirley": {
+    "Draw": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": ["Let's see what the deck has for me."]
+    },
+    "DrawDiscard": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": ["Ooh, that one's coming home with me."]
+    },
+    "Play": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": ["There. A tidy little set."]
+    },
+    "Discard": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": ["Alright then."]
+    },
+    "Win": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": ["That's the game — I win!"]
+    },
+    "Lose": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": []
+    },
+    "Taunt": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": []
+    },
+    "OneCard": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": ["I'm down to one card, kiddo."]
+    },
+    "Groan": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": []
+    },
+    "YourTurn": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": []
+    },
+    "Opening": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": []
+    },
+    "Idle": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": []
+    },
+    "React": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": []
+    }
+  },
+  "jim": {
+    "Draw": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": ["I'll take my chances with the pile."]
+    },
+    "DrawDiscard": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": ["Don't mind if I do."]
+    },
+    "Play": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": ["Write that one down."]
+    },
+    "Discard": {
+      "toMe": ["Go on, show us what you've got."],
+      "toShirley": [],
+      "toAll": []
+    },
+    "Win": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": ["That's the game. I win."]
+    },
+    "Lose": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": []
+    },
+    "Taunt": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": []
+    },
+    "OneCard": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": ["One card. Don't blink."]
+    },
+    "Groan": {
+      "toMe": [],
+      "toShirley": [
+        "Ohhhh...",
+        "Ohhhhh, Shirley...",
+        "Ohhhh no, not that.",
+        "Ohhhh, would you look at that.",
+        "Ohhhhh..."
+      ],
+      "toAll": []
+    },
+    "YourTurn": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": []
+    },
+    "Opening": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": []
+    },
+    "Idle": {
+      "toMe": ["Cards are out whenever you are."],
+      "toShirley": [],
+      "toAll": []
+    },
+    "React": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": []
+    }
+  },
+  "exchanges": {
+    "Opening": [
+      {
+        "id": "opening-welcome",
+        "turns": [
+          { "speaker": "shirley", "audience": "toMe", "text": "Your move, kiddo." },
+          { "speaker": "jim", "audience": "toMe", "text": "Go on, show us what you've got." }
+        ]
+      }
+    ],
+    "YourTurn": [
+      {
+        "id": "your-turn-jay",
+        "turns": [
+          { "speaker": "shirley", "audience": "toMe", "text": "Your turn, Jay." },
+          { "speaker": "jim", "audience": "toShirley", "text": "I know, I know." }
+        ]
+      }
+    ],
+    "Taunt": [
+      {
+        "id": "midgame-bait",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toMe",
+            "text": "Don’t look so smug, kiddo! I know you’re hoarding those 8s."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toMe",
+            "text": "Keep your head in the game! Grandma’s trying to bait you."
+          }
+        ]
+      }
+    ],
+    "Idle": [
+      {
+        "id": "idle-shuffle",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toMe",
+            "text": "Pull up a chair, kiddo. The cards are waiting."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toMe",
+            "text": "I've been shuffling since breakfast. Don't tell her."
+          }
+        ]
+      },
+      {
+        "id": "idle-honest-shuffle",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toJim",
+            "text": "I heard that, Jim. You shuffled them twice."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toShirley",
+            "text": "Twice is how you get them honest."
+          }
+        ]
+      },
+      {
+        "id": "idle-intend-to-win",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toJim",
+            "text": "Honest is how you play them, dear."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toShirley",
+            "text": "Then I'll be honest: I intend to win."
+          }
+        ]
+      },
+      {
+        "id": "idle-last-christmas",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toJim",
+            "text": "You said that last Christmas too."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toShirley",
+            "text": "And I meant it last Christmas too."
+          }
+        ]
+      }
+    ]
+  },
+  "titleIdleDefaults": {
+    "shirley": "Pull up a chair, kiddo. The cards are waiting.",
+    "jim": "Cards are out whenever you are."
+  }
+}

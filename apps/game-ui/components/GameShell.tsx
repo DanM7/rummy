@@ -1,0 +1,172 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useGameStore } from "@/store/game-store";
+import { KitchenPlayfield } from "@/components/KitchenPlayfield";
+import { SettingsDrawer } from "@/components/SettingsDrawer";
+import { inferPlayAction } from "@/lib/play-selection";
+import { type HandSortMode } from "@/lib/sort-hand";
+import { splitMathTotal } from "@/lib/round-review";
+
+type Props = {
+  playerName?: string;
+  onLeaveTable?: () => void;
+};
+
+export function GameShell({ playerName, onLeaveTable }: Props) {
+  const game = useGameStore((s) => s.game);
+  const winningScore = useGameStore((s) => s.winningScore);
+  const roundReview = useGameStore((s) => s.roundReview);
+  const personas = useGameStore((s) => s.personas);
+  const dispatchHuman = useGameStore((s) => s.dispatchHuman);
+  const reportIllegalMove = useGameStore((s) => s.reportIllegalMove);
+  const newRound = useGameStore((s) => s.newRound);
+  const continueAfterRoundReview = useGameStore((s) => s.continueAfterRoundReview);
+  const openRoundReview = useGameStore((s) => s.openRoundReview);
+
+  const rules = game.rules;
+
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [handSortMode, setHandSortMode] = useState<HandSortMode>("none");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const toggle = (key: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const opponentConfigs = useMemo(
+    () =>
+      Array.from({ length: Math.max(0, rules.players.seatCount - 1) }, (_, i) => {
+        const seat = i + 1;
+        return {
+          seat,
+          persona: personas[seat - 1],
+        };
+      }),
+    [personas, rules.players.seatCount],
+  );
+
+  const playSelection = () => {
+    const keys = Array.from(selected);
+    const action = inferPlayAction(keys, game.round.melds, rules);
+    if (!action) {
+      reportIllegalMove("those cards cannot be played");
+      return;
+    }
+    dispatchHuman(action);
+    setSelected(new Set());
+  };
+
+  const discardSelection = () => {
+    if (selected.size !== 1) {
+      window.alert("Select exactly one card to discard.");
+      return;
+    }
+    const cardKey = Array.from(selected)[0];
+    dispatchHuman({ type: "DISCARD", cardKey });
+    setSelected(new Set());
+  };
+
+  const drawStock = () => dispatchHuman({ type: "DRAW_STOCK" });
+  const takeDiscard = (depth: number) => dispatchHuman({ type: "TAKE_DISCARD", depth });
+  const organizeHand = () => setHandSortMode("organize");
+
+  return (
+    <>
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onLeaveTable={onLeaveTable}
+      />
+
+      <KitchenPlayfield
+        playerName={playerName || "Me"}
+        selected={selected}
+        handSortMode={handSortMode}
+        onToggle={toggle}
+        onDrawStock={drawStock}
+        onTakeDiscard={takeDiscard}
+        onPlay={playSelection}
+        onDiscard={discardSelection}
+        onOrganize={organizeHand}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onReviewRound={openRoundReview}
+      />
+
+      {roundReview.open && (
+        <section className="fixed inset-0 z-[80] flex items-center justify-center bg-blue-950/50 p-4">
+          <div className="w-full max-w-2xl rounded-3xl border border-blue-200 bg-white p-6 shadow-2xl">
+            <p className="text-xs uppercase tracking-[0.3em] text-blue-700">Round Review</p>
+            <h2 className="mt-2 text-2xl font-semibold text-blue-900">Scores after this round</h2>
+            <div className="mt-4 grid gap-3 text-sm">
+              {[
+                { seat: 0, name: playerName || "You" },
+                ...opponentConfigs.map((opp) => ({
+                  seat: opp.seat,
+                  name: opp.persona?.displayName ?? `Seat ${opp.seat}`,
+                })),
+              ].map((row) => {
+                const breakdown = roundReview.seats.find((seat) => seat.seat === row.seat);
+                const math = splitMathTotal(breakdown?.mathLine ?? `0 = ${breakdown?.total ?? 0}`);
+                return (
+                  <div key={`review-${row.seat}`} className="rounded-xl bg-blue-50 px-4 py-3 text-blue-900">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="font-semibold">{row.name}</span>
+                      <span className="font-mono text-xs text-blue-700">
+                        total {roundReview.scores[row.seat] ?? 0}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-[13px] leading-snug">
+                      {breakdown?.playsLine ?? "no plays"}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[13px] leading-snug">
+                      {math.expression}
+                      <span className="font-bold">{math.total}</span>
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-4 text-sm text-blue-800">Winning total: {winningScore} points.</p>
+            {roundReview.winnerSeat !== undefined ? (
+              <p className="mt-2 text-sm font-semibold text-red-600">
+                {roundReview.winnerSeat === 0
+                  ? `${playerName || "You"} reached the target and won the game.`
+                  : `${personas[roundReview.winnerSeat - 1]?.displayName ?? `Seat ${roundReview.winnerSeat}`} reached the target and won the game.`}
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-blue-800">No one has reached the winning total yet.</p>
+            )}
+            <div className="mt-6 flex flex-wrap gap-3">
+              {roundReview.winnerSeat === undefined ? (
+                <button
+                  type="button"
+                  onClick={() => continueAfterRoundReview()}
+                  className="rounded-xl bg-red-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-400"
+                >
+                  Next Round
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    continueAfterRoundReview();
+                    newRound();
+                  }}
+                  className="rounded-xl bg-red-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-400"
+                >
+                  Start New Game
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

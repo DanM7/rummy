@@ -1,0 +1,15 @@
+node_modules
+.next
+dist
+.turbo
+coverage
+.env
+.env.local
+*.log
+.DS_Store
+_docx_extract
+temp_prompt.zip
+.sprite-preview
+__pycache__/
+*.pyc
+*.tsbuildinfo

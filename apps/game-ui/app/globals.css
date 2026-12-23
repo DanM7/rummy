@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-blue-50 text-blue-950 min-h-screen antialiased;
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .landscape-game-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Kitchen wireframe playfield */
+.kitchen-btn {
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-style: solid;
+  border-color: #3a3f44;
+  background: linear-gradient(180deg, #f2f4f5 0%, #cfd5d9 100%);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #1c1f22;
+  box-shadow:
+    inset 0 -3px 0 rgba(0, 0, 0, 0.18),
+    0 3px 0 rgba(40, 25, 12, 0.55);
+  white-space: nowrap;
+  transition:
+    transform 100ms ease,
+    filter 100ms ease;
+}
+
+.kitchen-btn:enabled:hover {
+  filter: brightness(1.06);
+}
+
+.kitchen-btn:enabled:active {
+  transform: translateY(2px);
+}
+
+.kitchen-btn:disabled {
+  filter: saturate(0.6) brightness(0.85);
+  opacity: 0.75;
+}
+
+.chat-scroll {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: #3a2412 rgba(255, 246, 223, 0.45);
+}
+
+.chat-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.chat-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 246, 223, 0.45);
+}
+
+.chat-scroll::-webkit-scrollbar-thumb {
+  background: #3a2412;
+  border-radius: 8px;
+}
+
+@keyframes chat-rise {
+  from {
+    transform: translateY(0.7em);
+    opacity: 0.35;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.chat-rise {
+  animation: chat-rise 280ms ease-out;
+}
+
+.playing-card-fresh {
+  outline: calc(5 * var(--u, 1px)) solid #22c55e;
+  outline-offset: calc(2 * var(--u, 1px));
+  box-shadow:
+    0 0 0 calc(5 * var(--u, 1px)) #22c55e,
+    0 calc(3 * var(--u, 1px)) calc(5 * var(--u, 1px)) rgba(0, 0, 0, 0.35);
+}
+
+.playing-card-fresh-fade {
+  animation: fresh-outline-fade 4s ease-out forwards;
+}
+
+@keyframes fresh-outline-fade {
+  from {
+    outline-color: #22c55e;
+    box-shadow:
+      0 0 0 calc(5 * var(--u, 1px)) #22c55e,
+      0 calc(3 * var(--u, 1px)) calc(5 * var(--u, 1px)) rgba(0, 0, 0, 0.35);
+  }
+  to {
+    outline-color: rgba(34, 197, 94, 0);
+    box-shadow:
+      0 0 0 calc(5 * var(--u, 1px)) rgba(34, 197, 94, 0),
+      0 calc(3 * var(--u, 1px)) calc(5 * var(--u, 1px)) rgba(0, 0, 0, 0.35);
+  }
+}
+
+.draw-ready-pulse {
+  animation: draw-ready-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes draw-ready-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    outline: calc(3 * var(--u, 1px)) solid rgba(59, 130, 246, 0);
+    outline-offset: calc(2 * var(--u, 1px));
+  }
+  50% {
+    transform: scale(1.045);
+    outline: calc(3 * var(--u, 1px)) solid rgba(59, 130, 246, 0.85);
+    outline-offset: calc(3 * var(--u, 1px));
+  }
+}
+
+.illegal-banner-fade {
+  animation: illegal-banner-fade 4s ease-out forwards;
+}
+
+@keyframes illegal-banner-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
