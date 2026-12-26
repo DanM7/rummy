@@ -1,5 +1,6 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { u } from "@/lib/kitchen-sprites";
+import type { HintColor } from "@/lib/hint-plays";
 
 const SUIT_SYMBOL: Record<string, string> = { C: "♣", D: "♦", H: "♥", S: "♠" };
 const RANK_COLOR: Record<string, string> = {
@@ -21,9 +22,16 @@ type Props = {
   /** Card width in reference-image pixels (height follows a 5:7 ratio). */
   width: number;
   selected?: boolean;
+  /** Blue selection ring thickness in reference-image pixels. */
+  selectedRing?: number;
   /** Newly added to the hand: solid green outline that later fades. */
   fresh?: boolean;
   freshFading?: boolean;
+  /** Draw-ready cue: blue outline fades in and out. */
+  readyPulse?: boolean;
+  /** Hint cue: thick colored pulse that fades out after five beats. */
+  hintColor?: HintColor | null;
+  hintPulseKey?: number;
   onClick?: () => void;
   style?: CSSProperties;
 };
@@ -34,8 +42,12 @@ export function PlayingCard({
   faceDown = false,
   width,
   selected,
+  selectedRing = 4,
   fresh = false,
   freshFading = false,
+  readyPulse = false,
+  hintColor = null,
+  hintPulseKey = 0,
   onClick,
   style,
 }: Props) {
@@ -46,7 +58,7 @@ export function PlayingCard({
     borderRadius: u(width * 0.1),
     borderWidth: u(Math.max(1.5, width * 0.035)),
     boxShadow: selected
-      ? `0 0 0 ${u(4)} #3b82f6, 0 ${u(6)} ${u(10)} rgba(0,0,0,0.45)`
+      ? `0 0 0 ${u(selectedRing)} #3b82f6, 0 ${u(6)} ${u(10)} rgba(0,0,0,0.45)`
       : `0 ${u(3)} ${u(5)} rgba(0,0,0,0.35)`,
     ...style,
   };
@@ -105,24 +117,54 @@ export function PlayingCard({
     );
   }
 
+  const hinting = Boolean(hintColor);
+  const nodeRef = useRef<HTMLButtonElement | HTMLSpanElement | null>(null);
+  useEffect(() => {
+    const node = nodeRef.current;
+    if (!node || !hinting) return;
+    node.style.animation = "none";
+    void node.offsetWidth;
+    node.style.animation = "";
+  }, [hinting, hintColor, hintPulseKey]);
+
   const className = [
     "relative block shrink-0 select-none border-solid border-[#2b2b2b] bg-white transition-transform duration-150",
-    fresh ? "overflow-visible" : "overflow-hidden",
-    fresh ? "playing-card-fresh" : "",
-    fresh && freshFading ? "playing-card-fresh-fade" : "",
+    fresh || readyPulse || hinting ? "overflow-visible" : "overflow-hidden",
+    hinting ? `hint-pulse hint-pulse-${hintColor}` : "",
+    !hinting && fresh ? "playing-card-fresh" : "",
+    !hinting && fresh && freshFading ? "playing-card-fresh-fade" : "",
+    !hinting && readyPulse ? "draw-ready-pulse" : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   if (onClick) {
     return (
-      <button type="button" aria-label={label} aria-pressed={selected} onClick={onClick} className={className} style={shell}>
+      <button
+        ref={(node) => {
+          nodeRef.current = node;
+        }}
+        type="button"
+        aria-label={label}
+        aria-pressed={selected}
+        onClick={onClick}
+        className={className}
+        style={shell}
+      >
         {body}
       </button>
     );
   }
   return (
-    <span role="img" aria-label={label} className={className} style={shell}>
+    <span
+      ref={(node) => {
+        nodeRef.current = node;
+      }}
+      role="img"
+      aria-label={label}
+      className={className}
+      style={shell}
+    >
       {body}
     </span>
   );

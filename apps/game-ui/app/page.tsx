@@ -1,21 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GameShell } from "@/components/GameShell";
-import { ScenePicker, TitleScreen } from "@/components/TitleScreen";
+import { PlayerPicker, ScenePicker, TitleScreen } from "@/components/TitleScreen";
 import { useGameStore } from "@/store/game-store";
 
-const DEFAULT_PLAYER_NAME = "Me";
+const DEFAULT_PLAYER_NAME = "Danny";
 
 export default function HomePage() {
-  const [screen, setScreen] = useState<"home" | "scenes" | "about" | "rules" | "game">("home");
-  const [playerName] = useState(DEFAULT_PLAYER_NAME);
+  const [screen, setScreen] = useState<"home" | "scenes" | "players" | "about" | "rules" | "game">("home");
+  const [playerName, setPlayerName] = useState(DEFAULT_PLAYER_NAME);
   const startGame = useGameStore((s) => s.startGame);
+  const leaveTable = useGameStore((s) => s.leaveTable);
+  const hasHydrated = useGameStore((s) => s.hasHydrated);
+  const markHydrated = useGameStore((s) => s.markHydrated);
+
+  useEffect(() => {
+    let cancelled = false;
+    const finish = () => {
+      if (cancelled) return;
+      markHydrated();
+      if (useGameStore.getState().tableActive) setScreen("game");
+    };
+    const unsub = useGameStore.persist.onFinishHydration(finish);
+    void Promise.resolve(useGameStore.persist.rehydrate()).then(() => {
+      if (useGameStore.persist.hasHydrated()) finish();
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [markHydrated]);
 
   const startIntoGame = () => {
     startGame();
     setScreen("game");
   };
+
+  if (!hasHydrated) {
+    return <main className="min-h-screen" />;
+  }
 
   return (
     <main className="min-h-screen">
@@ -23,7 +47,17 @@ export default function HomePage() {
         <TitleScreen onPlay={() => setScreen("scenes")} onRules={() => setScreen("rules")} onAbout={() => setScreen("about")} />
       )}
 
-      {screen === "scenes" && <ScenePicker onPick={startIntoGame} onBack={() => setScreen("home")} />}
+      {screen === "scenes" && <ScenePicker onPick={() => setScreen("players")} onBack={() => setScreen("home")} />}
+
+      {screen === "players" && (
+        <PlayerPicker
+          onPick={(name) => {
+            setPlayerName(name);
+            startIntoGame();
+          }}
+          onBack={() => setScreen("scenes")}
+        />
+      )}
 
       {screen === "rules" && (
         <section className="mx-auto mt-8 max-w-3xl rounded-3xl border border-blue-200 bg-white p-5 sm:p-8">
@@ -31,7 +65,8 @@ export default function HomePage() {
           <ul className="mt-4 space-y-2 text-sm text-blue-900 sm:text-base">
             <li>Play with Poppa Jim and Grandma Shirley as your table opponents.</li>
             <li>Make valid melds and watch the draw/play phase prompt before each move.</li>
-            <li>Some rounds use a discard pickup contract that must be satisfied before discard.</li>
+            <li>On a freshly dealt hand, if you already have a meld, you may lay it down before the first draw.</li>
+            <li>If you pick up more than the top card of the discard pile, you must play the deepest card that turn. If you do not, the cards you picked up go back on the pile and anything you played returns to your hand.</li>
             <li>Use turn narratives to review the story of each hand as it unfolds.</li>
           </ul>
           <div className="mt-6 flex gap-3">
@@ -87,7 +122,13 @@ export default function HomePage() {
 
       {screen === "game" && (
         <div className="fixed inset-0 z-20 bg-slate-950">
-          <GameShell playerName={playerName} onLeaveTable={() => setScreen("home")} />
+          <GameShell
+            playerName={playerName}
+            onLeaveTable={() => {
+              leaveTable();
+              setScreen("home");
+            }}
+          />
         </div>
       )}
     </main>

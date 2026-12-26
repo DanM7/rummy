@@ -39,4 +39,25 @@ describe("meldsOwnedBySeat", () => {
     expect(meldsOwnedBySeat(round, 1)).toEqual([["6H", "7H", "8H"]]);
     expect(meldsOwnedBySeat(round, 0)).toEqual([]);
   });
+
+  it("keeps unrelated lay-offs as standalone groups", () => {
+    const round = roundWithLayOff();
+    round.melds = {
+      0: [],
+      1: [
+        ["6H", "7H", "8H", "9H"],
+        ["KC", "KD", "KS", "KH"],
+      ],
+      2: [],
+    };
+    round.meldOwners = {
+      0: [],
+      1: [
+        [1, 1, 1, 0],
+        [1, 1, 1, 0],
+      ],
+      2: [],
+    };
+    expect(meldsOwnedBySeat(round, 0)).toEqual([["9H"], ["KH"]]);
+  });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useGameStore } from "@/store/game-store";
 import { KitchenPlayfield } from "@/components/KitchenPlayfield";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
@@ -23,6 +23,11 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
   const newRound = useGameStore((s) => s.newRound);
   const continueAfterRoundReview = useGameStore((s) => s.continueAfterRoundReview);
   const openRoundReview = useGameStore((s) => s.openRoundReview);
+  const resumeCachedTable = useGameStore((s) => s.resumeCachedTable);
+
+  useEffect(() => {
+    resumeCachedTable();
+  }, [resumeCachedTable]);
 
   const rules = game.rules;
 
@@ -82,10 +87,11 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onLeaveTable={onLeaveTable}
+        playerName={playerName || "Danny"}
       />
 
       <KitchenPlayfield
-        playerName={playerName || "Me"}
+        playerName={playerName || "Danny"}
         selected={selected}
         handSortMode={handSortMode}
         onToggle={toggle}
@@ -105,7 +111,7 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
             <h2 className="mt-2 text-2xl font-semibold text-blue-900">Scores after this round</h2>
             <div className="mt-4 grid gap-3 text-sm">
               {[
-                { seat: 0, name: playerName || "You" },
+                { seat: 0, name: playerName || "Danny" },
                 ...opponentConfigs.map((opp) => ({
                   seat: opp.seat,
                   name: opp.persona?.displayName ?? `Seat ${opp.seat}`,
@@ -136,7 +142,7 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
             {roundReview.winnerSeat !== undefined ? (
               <p className="mt-2 text-sm font-semibold text-red-600">
                 {roundReview.winnerSeat === 0
-                  ? `${playerName || "You"} reached the target and won the game.`
+                  ? `${playerName || "Danny"} reached the target and won the game.`
                   : `${personas[roundReview.winnerSeat - 1]?.displayName ?? `Seat ${roundReview.winnerSeat}`} reached the target and won the game.`}
               </p>
             ) : (

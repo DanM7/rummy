@@ -7,7 +7,7 @@ import type {
 import type { RulesConfig } from "@rummy/rummy-rules";
 import OpenAI from "openai";
 import { generateDecisionWithOpenAI } from "./openai-runner.js";
-import { enforceSafePlayDecision, heuristicDecision } from "./heuristic.js";
+import { enforceDrawDecision, enforceSafePlayDecision, heuristicDecision } from "./heuristic.js";
 
 export async function generateAiDecision(params: {
   apiKey?: string;
@@ -20,20 +20,20 @@ export async function generateAiDecision(params: {
 }): Promise<AiDecisionPayload> {
   const model = params.model ?? "gpt-4o-mini";
 
-  if (!params.apiKey) {
-    return enforceSafePlayDecision(heuristicDecision(params), params);
+  const decided = !params.apiKey
+    ? heuristicDecision(params)
+    : ((await generateDecisionWithOpenAI({
+        client: new OpenAI({ apiKey: params.apiKey }),
+        model,
+        persona: params.persona,
+        rules: params.rules,
+        snapshot: params.snapshot,
+        history: params.history,
+        phaseContext: params.phaseContext,
+      })) ?? heuristicDecision(params));
+
+  if (params.phaseContext === "draw") {
+    return enforceDrawDecision(decided, params);
   }
-
-  const client = new OpenAI({ apiKey: params.apiKey });
-  const ai = await generateDecisionWithOpenAI({
-    client,
-    model,
-    persona: params.persona,
-    rules: params.rules,
-    snapshot: params.snapshot,
-    history: params.history,
-    phaseContext: params.phaseContext,
-  });
-
-  return enforceSafePlayDecision(ai ?? heuristicDecision(params), params);
+  return enforceSafePlayDecision(decided, params);
 }

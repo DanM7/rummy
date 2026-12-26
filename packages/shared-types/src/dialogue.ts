@@ -23,6 +23,7 @@ export enum DialogueAction {
   Groan = "Groan",
   YourTurn = "YourTurn",
   Opening = "Opening",
+  OpeningPlay = "OpeningPlay",
   Idle = "Idle",
   React = "React",
 }
@@ -171,4 +172,77 @@ export function titleIdleSequence(): TitleIdleLine[] {
 
 export function titleIdleDefaults(): Record<DialogueSpeaker, string> {
   return PLAYER_DIALOGUE.titleIdleDefaults;
+}
+
+const TITLE_BANTER_ACTION_ORDER: DialogueAction[] = [
+  DialogueAction.Idle,
+  DialogueAction.Opening,
+  DialogueAction.OpeningPlay,
+  DialogueAction.YourTurn,
+  DialogueAction.Taunt,
+  DialogueAction.Draw,
+  DialogueAction.DrawDiscard,
+  DialogueAction.Play,
+  DialogueAction.Discard,
+  DialogueAction.OneCard,
+  DialogueAction.Groan,
+  DialogueAction.Win,
+  DialogueAction.Lose,
+  DialogueAction.React,
+];
+
+function turnKey(turn: Pick<DialogueTurn, "speaker" | "text">): string {
+  return `${turn.speaker}:${turn.text}`;
+}
+
+function soloTurnsFor(speaker: DialogueSpeaker, seen: Set<string>): DialogueTurn[] {
+  const turns: DialogueTurn[] = [];
+  for (const action of TITLE_BANTER_ACTION_ORDER) {
+    const buckets = bucketsFor(speaker, action);
+    for (const audience of Object.values(DialogueAudience)) {
+      for (const text of buckets[audience] ?? []) {
+        const turn = { speaker, audience, text };
+        const key = turnKey(turn);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        turns.push(turn);
+      }
+    }
+  }
+  return turns;
+}
+
+/** Every catalog line, Idle first, then the rest of the back-and-forth. */
+export function titleBanterSequence(): TitleIdleLine[] {
+  const turns: TitleIdleLine[] = [];
+  const seen = new Set<string>();
+  const add = (turn: TitleIdleLine) => {
+    const key = turnKey(turn);
+    if (seen.has(key)) return;
+    seen.add(key);
+    turns.push(turn);
+  };
+
+  for (const action of TITLE_BANTER_ACTION_ORDER) {
+    for (const exchange of exchangesFor(action)) {
+      for (const turn of exchange.turns) add(turn);
+    }
+  }
+
+  const shirleySolos = soloTurnsFor(DialogueSpeaker.Shirley, seen);
+  const jimSolos = soloTurnsFor(DialogueSpeaker.Jim, seen);
+  const soloCount = Math.max(shirleySolos.length, jimSolos.length);
+  for (let i = 0; i < soloCount; i++) {
+    if (shirleySolos[i]) turns.push(shirleySolos[i]!);
+    if (jimSolos[i]) turns.push(jimSolos[i]!);
+  }
+
+  const defaults = titleIdleDefaults();
+  if (turns.length === 0) {
+    turns.push(
+      { speaker: DialogueSpeaker.Shirley, audience: DialogueAudience.ToMe, text: defaults[DialogueSpeaker.Shirley] },
+      { speaker: DialogueSpeaker.Jim, audience: DialogueAudience.ToMe, text: defaults[DialogueSpeaker.Jim] },
+    );
+  }
+  return turns;
 }

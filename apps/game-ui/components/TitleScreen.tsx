@@ -1,52 +1,63 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { DialogueSpeaker, titleIdleDefaults, titleIdleSequence } from "@rummy/shared-types";
-import { KITCHEN_SPRITE, place, SOURCE_HEIGHT, SOURCE_WIDTH, SPRITE_BOX, u, type SourceBox } from "@/lib/kitchen-sprites";
+import { useEffect, useRef, useState } from "react";
+import { DialogueSpeaker, titleBanterSequence } from "@rummy/shared-types";
+import { Conversation } from "@/components/Conversation";
+import { PlayingCard } from "@/components/PlayingCard";
+import { SceneBackdrop, SceneCharacter } from "@/components/SceneLayers";
+import {
+  OPPONENT_GRIPS,
+  place,
+  SOURCE_HEIGHT,
+  SOURCE_WIDTH,
+  u,
+  type SourceBox,
+} from "@/lib/kitchen-sprites";
 
-const BUBBLE_SHIRLEY: SourceBox = [24, 112, 228, 262];
-const BUBBLE_JIM: SourceBox = [540, 112, 736, 262];
+function TitleHeldCards({ count, grip }: { count: number; grip: readonly [number, number, number] }) {
+  const [gx, gy, lean] = grip;
+  const cardWidth = 28;
+  const height = cardWidth * 1.4;
+  const mid = (count - 1) / 2;
+  const spread = Math.min(5, 24 / Math.max(1, count));
+  const step = Math.min(5, 32 / Math.max(1, count - 1) || 5);
+  return (
+    <>
+      {Array.from({ length: count }, (_, i) => (
+        <PlayingCard
+          key={`title-held-${gx}-${i}`}
+          faceDown
+          width={cardWidth}
+          style={{
+            position: "absolute",
+            left: u(gx - cardWidth / 2 + (i - mid) * step),
+            top: u(gy - height + 6),
+            zIndex: 8 + i,
+            transform: `rotate(${lean + (i - mid) * spread}deg)`,
+            transformOrigin: "50% 100%",
+            pointerEvents: "none",
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
 const PLAY_BTN: SourceBox = [248, 600, 508, 700];
 const RULES_BTN: SourceBox = [78, 620, 228, 700];
 const ABOUT_BTN: SourceBox = [528, 620, 678, 700];
+const TITLE_CHAT_LIMIT = 6;
+const TITLE_CHAT_MS = 3200;
 
-/** Idle kitchen talk. Each line replaces that grandparent's bubble; the other stays. */
-const CHAT = titleIdleSequence();
-const TITLE_IDLE_DEFAULTS = titleIdleDefaults();
+/** Full catalog banter, looped on the title screen. */
+const CHAT = titleBanterSequence();
 
-function SpeechBubble({ box, name, text, tail }: { box: SourceBox; name: string; text: string; tail: "left" | "right" }) {
-  const background = name === "Shirley" ? "#d4a198" : "#b7c48f";
-  return (
-    <div
-      className="z-20 border-solid border-[#222] text-[#141414]"
-      style={{
-        ...place(box),
-        background,
-        borderWidth: u(3),
-        borderRadius: u(18),
-        padding: `${u(10)} ${u(14)}`,
-        fontSize: u(20),
-        lineHeight: 1.15,
-      }}
-    >
-      <p className="line-clamp-6 overflow-hidden">
-        <span className="font-extrabold">{name}:</span> {text}
-      </p>
-      <span
-        aria-hidden
-        className="absolute rotate-45 border-solid border-[#222]"
-        style={{
-          width: u(20),
-          height: u(20),
-          bottom: u(-12),
-          background,
-          [tail === "left" ? "left" : "right"]: u(34),
-          borderRightWidth: u(3),
-          borderBottomWidth: u(3),
-        }}
-      />
-    </div>
-  );
+function titleSeat(speaker: DialogueSpeaker): number {
+  return speaker === DialogueSpeaker.Shirley ? 1 : 2;
+}
+
+function titleSeatName(seat: number): string {
+  return seat === 1 ? "Shirley" : "Jim";
 }
 
 function MenuButton({ box, onClick, children, emphasis }: { box: SourceBox; onClick: () => void; children: string; emphasis?: boolean }) {
@@ -61,6 +72,7 @@ function MenuButton({ box, onClick, children, emphasis }: { box: SourceBox; onCl
         borderWidth: u(4),
         borderRadius: u(14),
         background: emphasis ? "linear-gradient(180deg, #f6d27a 0%, #e0a23a 100%)" : undefined,
+        color: emphasis ? "#1c1f22" : undefined,
       }}
     >
       {children}
@@ -128,22 +140,27 @@ export function TitleScreen({
   onAbout: () => void;
 }) {
   const [step, setStep] = useState(0);
-  const [lines, setLines] = useState({
-    shirley: TITLE_IDLE_DEFAULTS[DialogueSpeaker.Shirley],
-    jim: TITLE_IDLE_DEFAULTS[DialogueSpeaker.Jim],
+  const appendedStep = useRef(0);
+  const [lines, setLines] = useState(() => {
+    const first = CHAT[0];
+    return first ? [{ seat: titleSeat(first.speaker), text: first.text }] : [];
   });
 
   useEffect(() => {
+    if (CHAT.length === 0) return;
     const id = window.setInterval(() => {
-      setStep((n) => {
-        const next = (n + 1) % CHAT.length;
-        const line = CHAT[next];
-        if (line) setLines((prev) => ({ ...prev, [line.speaker]: line.text }));
-        return next;
-      });
-    }, 3200);
+      setStep((n) => n + 1);
+    }, TITLE_CHAT_MS);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (step === 0 || appendedStep.current === step) return;
+    appendedStep.current = step;
+    const line = CHAT[step % CHAT.length];
+    if (!line) return;
+    setLines((prev) => [...prev, { seat: titleSeat(line.speaker), text: line.text }].slice(-TITLE_CHAT_LIMIT));
+  }, [step]);
 
   return (
     <div
@@ -161,14 +178,12 @@ export function TitleScreen({
             ["--u" as string]: `calc(100cqw / ${SOURCE_WIDTH})`,
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={KITCHEN_SPRITE.plate} alt="" aria-hidden draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={KITCHEN_SPRITE.shirley} alt="Shirley" draggable={false} className="pointer-events-none absolute select-none" style={place(SPRITE_BOX.shirley)} />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={KITCHEN_SPRITE.jim} alt="Jim" draggable={false} className="pointer-events-none absolute select-none" style={place(SPRITE_BOX.jim)} />
-          <SpeechBubble box={BUBBLE_SHIRLEY} name="Shirley" text={lines.shirley} tail="right" />
-          <SpeechBubble box={BUBBLE_JIM} name="Jim" text={lines.jim} tail="left" />
+          <SceneBackdrop />
+          <SceneCharacter who="shirley" name="Shirley" />
+          <SceneCharacter who="jim" name="Jim" />
+          <TitleHeldCards count={7} grip={OPPONENT_GRIPS.shirley} />
+          <TitleHeldCards count={7} grip={OPPONENT_GRIPS.jim} />
+          <Conversation lines={lines} seatName={titleSeatName} fadeMs={700} box={[0, 28, 756, 248]} />
           <MenuButton box={RULES_BTN} onClick={onRules}>
             RULES
           </MenuButton>
@@ -185,32 +200,123 @@ export function TitleScreen({
   );
 }
 
+const SCENE_BG = { background: "radial-gradient(ellipse at 50% 30%, #6a4a30 0%, #2a1810 72%)" } as const;
+
+function LockIcon() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className="absolute right-3 top-3 h-6 w-6 text-[#fff6df]"
+      fill="currentColor"
+    >
+      <path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Zm3 9.7V18h-2v-1.3a1.5 1.5 0 1 1 2 0Z" />
+    </svg>
+  );
+}
+
+function PickerHeading({ children }: { children: string }) {
+  return (
+    <h2
+      className="text-center text-2xl font-black tracking-wide text-[#fff6df] sm:text-4xl"
+      style={{ textShadow: "3px 3px 0 #09266e" }}
+    >
+      {children}
+    </h2>
+  );
+}
+
+function BackLink({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full rounded-xl border-2 border-[#fff6df]/40 px-4 py-3 text-sm font-bold text-[#fff6df]"
+    >
+      Back
+    </button>
+  );
+}
+
 export function ScenePicker({ onPick, onBack }: { onPick: () => void; onBack: () => void }) {
   return (
-    <div
-      className="flex h-[100dvh] w-full flex-col items-center justify-center gap-6 px-6"
-      style={{ background: "radial-gradient(ellipse at 50% 30%, #6a4a30 0%, #2a1810 72%)" }}
-    >
-      <h2
-        className="text-center text-2xl font-black tracking-wide text-[#fff6df] sm:text-4xl"
-        style={{ textShadow: "3px 3px 0 #09266e" }}
-      >
-        Where are we playing?
-      </h2>
+    <div className="flex h-[100dvh] w-full flex-col items-center justify-center gap-6 px-6" style={SCENE_BG}>
+      <PickerHeading>Where are we playing?</PickerHeading>
       <div className="grid w-full max-w-md gap-4">
-        <button type="button" onClick={onPick} className="kitchen-btn rounded-xl border-4 border-[#3a3f44] px-4 py-5 text-lg font-extrabold">
+        <button type="button" onClick={onPick} className="kitchen-btn rounded-xl border-4 border-[#061a4a] px-4 py-5 text-lg font-extrabold">
           My House at Christmas
-        </button>
-        <button type="button" onClick={onPick} className="kitchen-btn rounded-xl border-4 border-[#3a3f44] px-4 py-5 text-lg font-extrabold">
-          Thanksgiving at Pop &amp; Grandma&apos;s
         </button>
         <button
           type="button"
-          onClick={onBack}
-          className="rounded-xl border-2 border-[#fff6df]/40 px-4 py-3 text-sm font-bold text-[#fff6df]"
+          disabled
+          aria-label="Thanksgiving at Pop & Grandma's, locked"
+          className="kitchen-btn relative rounded-xl border-4 border-[#061a4a] px-4 py-5 pr-12 text-lg font-extrabold"
         >
-          Back
+          Thanksgiving at Pop &amp; Grandma&apos;s
+          <LockIcon />
         </button>
+        <button
+          type="button"
+          disabled
+          aria-label="Jekyll Island, locked"
+          className="kitchen-btn relative rounded-xl border-4 border-[#061a4a] px-4 py-5 pr-12 text-lg font-extrabold"
+        >
+          Jekyll Island
+          <LockIcon />
+        </button>
+        <BackLink onClick={onBack} />
+      </div>
+    </div>
+  );
+}
+
+const LOCKED_NAMED_PLAYERS = ["Timmy", "Kathie", "Magoo"] as const;
+
+export function PlayerPicker({ onPick, onBack }: { onPick: (name: string) => void; onBack: () => void }) {
+  return (
+    <div className="flex h-[100dvh] w-full flex-col items-center gap-3 px-4 py-4 sm:gap-4 sm:px-6 sm:py-6" style={SCENE_BG}>
+      <PickerHeading>Who&apos;s playing?</PickerHeading>
+      <div className="grid min-h-0 w-full max-w-md flex-1 grid-cols-2 grid-rows-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onPick("Danny")}
+          className="kitchen-btn relative h-full min-h-0 flex-col gap-1 overflow-hidden rounded-xl border-4 border-[#061a4a] p-1.5 pb-2"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/sprites/kitchen/sprite-danny.png"
+            alt="Danny"
+            draggable={false}
+            className="min-h-0 w-full flex-1 rounded-lg object-cover object-[center_18%]"
+            style={{ imageRendering: "pixelated" }}
+          />
+          <span className="text-base font-extrabold sm:text-lg">Danny</span>
+        </button>
+        {LOCKED_NAMED_PLAYERS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            disabled
+            aria-label={`${name}, locked`}
+            className="kitchen-btn h-full min-h-0 rounded-xl border-4 border-[#061a4a] px-3 py-3 text-lg font-extrabold"
+          >
+            {name}
+          </button>
+        ))}
+        {["mystery-1", "mystery-2"].map((id) => (
+          <button
+            key={id}
+            type="button"
+            disabled
+            aria-label="Locked player"
+            className="kitchen-btn h-full min-h-0 rounded-xl border-4 border-[#061a4a] px-3 py-3 text-5xl font-black sm:text-6xl"
+          >
+            ?
+          </button>
+        ))}
+      </div>
+      <div className="w-full max-w-md shrink-0">
+        <BackLink onClick={onBack} />
       </div>
     </div>
   );

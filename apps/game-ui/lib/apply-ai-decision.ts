@@ -93,7 +93,11 @@ export function applyAiDraw(state: GameState, decision: AiDecisionPayload): Game
     const max = round.discard.length;
     const raw = decision.discardTakeDepth ?? 1;
     const depth = Math.min(Math.max(1, Math.floor(raw)), Math.max(1, max));
-    return reduceGame(state, { type: "TAKE_DISCARD", depth });
+    const taken = reduceGame(state, { type: "TAKE_DISCARD", depth });
+    if (taken.log.at(-1)?.startsWith("Illegal move")) {
+      return reduceGame(state, { type: "DRAW_STOCK" });
+    }
+    return taken;
   }
   return reduceGame(state, { type: "DRAW_STOCK" });
 }
@@ -109,7 +113,34 @@ export function applyAiTablePlays(state: GameState, decision: AiDecisionPayload)
     if (next.round.phase !== "play") return next;
     next = reduceGame(next, { type: "LAY_OFF", cardKeys: group });
   }
-  return playAllPossibleCards(next);
+  next = playAllPossibleCards(next);
+  const contract = next.round.discardContractKey;
+  const seat = next.round.currentPlayer;
+  const hand = next.round.hands[seat] ?? [];
+  if (contract && hand.includes(contract)) {
+    const meld = findMeldIncludingContract(hand, contract, next.rules);
+    if (meld) {
+      next = reduceGame(next, { type: "LAY_MELDS", groups: [meld] });
+    } else if (findLayOffTarget(next.round.melds, [contract], next.rules)) {
+      next = reduceGame(next, { type: "LAY_OFF", cardKeys: [contract] });
+    }
+    next = playAllPossibleCards(next);
+  }
+  return next;
+}
+
+function findMeldIncludingContract(
+  hand: string[],
+  mustInclude: string,
+  rules: GameState["rules"],
+): string[] | null {
+  const minLen = Math.min(rules.melds.minRunLength, rules.melds.minSetSize);
+  for (let len = Math.min(hand.length, 7); len >= minLen; len--) {
+    for (const group of combinationsOf(hand, len)) {
+      if (group.includes(mustInclude) && validateMeldGroup(group, rules)) return group;
+    }
+  }
+  return null;
 }
 
 export function applyAiDiscard(
@@ -120,8 +151,18 @@ export function applyAiDiscard(
   const seat = state.round.currentPlayer;
   if (state.round.phase !== "play" || decision.phaseContext !== "play") return state;
   if (state.round.currentPlayer !== seat) return state;
-  const discardKey = fallbackDiscard(state, decision.discardCardKey, persona);
+  const contract = state.round.discardContractKey;
+  const hand = state.round.hands[seat] ?? [];
+  const preferred =
+    contract && decision.discardCardKey === contract
+      ? (hand.find((key) => key !== contract) ?? decision.discardCardKey)
+      : decision.discardCardKey;
+  const discardKey = fallbackDiscard(state, preferred, persona);
   if (!discardKey) return state;
+  if (contract && discardKey === contract && hand.some((key) => key !== contract)) {
+    const other = hand.find((key) => key !== contract);
+    if (other) return reduceGame(state, { type: "DISCARD", cardKey: other });
+  }
   return reduceGame(state, { type: "DISCARD", cardKey: discardKey });
 }
 

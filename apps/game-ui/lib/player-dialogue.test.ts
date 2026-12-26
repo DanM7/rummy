@@ -8,6 +8,7 @@ import {
   exchangesFor,
   pickDialogue,
   pickExchange,
+  titleBanterSequence,
   titleIdleSequence,
 } from "@rummy/shared-types";
 
@@ -50,10 +51,23 @@ describe("player dialogue catalog", () => {
     ]);
   });
 
+  it("plays every catalog line on the title screen without dropping Idle order", () => {
+    const banter = titleBanterSequence();
+    expect(banter.slice(0, 8).map((line) => line.text)).toEqual(titleIdleSequence().map((line) => line.text));
+    expect(banter.some((line) => line.text === "Let's see what the deck has for me.")).toBe(true);
+    expect(banter.some((line) => line.text === "Cards are out whenever you are.")).toBe(true);
+    expect(new Set(banter.map((line) => `${line.speaker}:${line.text}`)).size).toBe(banter.length);
+  });
+
   it("keeps call-and-response pairs together", () => {
     expect(exchangesFor(DialogueAction.Opening)[0]?.turns.map((turn) => turn.text)).toEqual([
       "Your move, kiddo.",
       "Go on, show us what you've got.",
+    ]);
+    expect(exchangesFor(DialogueAction.OpeningPlay).length).toBeGreaterThan(0);
+    expect(exchangesFor(DialogueAction.OpeningPlay)[0]?.turns.map((turn) => turn.speaker)).toEqual([
+      "shirley",
+      "jim",
     ]);
     expect(exchangesFor(DialogueAction.YourTurn)[0]?.turns.map((turn) => turn.text)).toEqual([
       "Your turn, Jay.",

@@ -10,9 +10,9 @@ import {
 export const SHIRLEY_SEAT = 1;
 export const JIM_SEAT = 2;
 
-/** Light washes of the kitchen sprites' shirt colors. */
-export const SHIRLEY_BUBBLE = "#d4a198";
-export const JIM_BUBBLE = "#b7c48f";
+/** Light washes of the kitchen sprites' shirt colors, kept see-through over the table. */
+export const SHIRLEY_BUBBLE = "rgba(212, 161, 152, 0.74)";
+export const JIM_BUBBLE = "rgba(183, 196, 143, 0.74)";
 
 export const JIM_BIG_MELD_GROANS = dialogueLines(
   DialogueSpeaker.Jim,
@@ -36,6 +36,11 @@ export type OpponentSpeed = 1 | 2 | 3;
 export function pauseForSpeed(speed: OpponentSpeed, minMs: number, maxMs: number): Promise<void> {
   if (speed >= 3) return Promise.resolve();
   return pauseBetween(minMs / speed, maxMs / speed);
+}
+
+/** Full speech-bubble fade: 3s at 1x, 2s at 2x, 1s at 3x. */
+export function speechFadeMs(speed: OpponentSpeed): number {
+  return Math.max(1000, Math.min(3000, 4000 - speed * 1000));
 }
 
 export function isKiddoTurnLine(text: string): boolean {

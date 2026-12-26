@@ -138,6 +138,7 @@ export function createMidGameDemo(
       meldOwners,
       currentPlayer: 0,
       phase: "draw",
+      openingPlay: false,
     },
   };
 }

@@ -18,6 +18,7 @@ export {
   pickPersonaDialogue,
   speakerFromPersona,
   speakerFromSeat,
+  titleBanterSequence,
   titleIdleDefaults,
   titleIdleSequence,
 } from "./dialogue.js";

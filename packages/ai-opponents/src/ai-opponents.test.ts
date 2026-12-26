@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { defaultGrandparentsRules } from "@rummy/rummy-rules";
 import { parseAiDecision } from "./decision-parser.js";
-import { heuristicDecision } from "./heuristic.js";
+import { chooseDiscardPickup, chooseSafeDiscard, heuristicDecision } from "./heuristic.js";
 import { generateDecisionWithOpenAI } from "./openai-runner.js";
 
 const shirley = {
@@ -177,6 +177,63 @@ describe("heuristicDecision", () => {
     expect(decision.phaseContext).toBe("play");
     if (decision.phaseContext !== "play") return;
     expect(decision.discardCardKey).not.toBe("QD");
+  });
+
+  it("does not discard an 8 on top of another 8", () => {
+    const discard = chooseSafeDiscard({
+      hand: ["8S", "2D", "9C", "4H"],
+      melds: {},
+      rules,
+      discardPile: ["3C", "8H"],
+      persona: jim,
+    });
+    expect(discard).not.toBe("8S");
+  });
+
+  it("takes the discard when the top card completes a meld", () => {
+    const decision = heuristicDecision({
+      persona: jim,
+      rules,
+      snapshot: {
+        stockRemaining: 20,
+        discardTop: "8S",
+        discardPileDepth: 1,
+        discardKeys: ["8S"],
+        meldsByPlayer: {},
+        yourHandKeys: ["8C", "8D", "2H", "9S"],
+        currentPlayerSeat: 2,
+        seatCount: 3,
+      },
+      history: [],
+      phaseContext: "draw",
+    });
+    expect(decision.phaseContext).toBe("draw");
+    if (decision.phaseContext !== "draw") return;
+    expect(decision.drawChoice).toBe("take_discard");
+  });
+
+  it("lets Jim scoop a deep pile for a meld and keeps Shirley from doing the same", () => {
+    const discardPile = ["8S", "2C", "3D", "4H", "5S", "6C", "7D", "9H", "2H"];
+    const hand = ["8D", "8H", "2S", "9C", "KD", "4S", "JH"];
+    const jimPick = chooseDiscardPickup({
+      hand,
+      discardPile,
+      melds: {},
+      rules,
+      persona: jim,
+      seat: 2,
+    });
+    const shirleyPick = chooseDiscardPickup({
+      hand,
+      discardPile,
+      melds: {},
+      rules,
+      persona: shirley,
+      seat: 1,
+    });
+    expect(jimPick.take).toBe(true);
+    expect(jimPick.depth).toBe(9);
+    expect(shirleyPick.take).toBe(false);
   });
 });
 

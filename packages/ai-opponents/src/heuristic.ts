@@ -1,5 +1,11 @@
 import { deserializeCard } from "@rummy/card-engine";
-import { cardCanBePlayed, findLayOffTarget, validateMeldGroup, type RulesConfig } from "@rummy/rummy-rules";
+import {
+  cardCanBePlayed,
+  findLayOffTarget,
+  scoreMelds,
+  validateMeldGroup,
+  type RulesConfig,
+} from "@rummy/rummy-rules";
 import {
   DialogueAction,
   pickPersonaDialogue,
@@ -115,16 +121,42 @@ function rankCount(keys: string[], rank: string): number {
   return keys.filter((key) => rankOf(key) === rank).length;
 }
 
+function suitOf(cardKey: string): string {
+  return deserializeCard(cardKey).suit;
+}
+
+function pileTop(discardPile: string[]): string | undefined {
+  return discardPile[discardPile.length - 1];
+}
+
 /**
- * True when tossing this card would gift a meld: two matching ranks already in
- * the pile, or a second Ace that someone holding the third can scoop for 45.
+ * True when tossing this card would gift a meld.
+ * A matching rank on top of the pile lets the next player scoop both cards
+ * with one more of that rank; two already in the pile is an even louder gift.
  */
 export function discardGiftsMeld(cardKey: string, discardPile: string[]): boolean {
   const rank = rankOf(cardKey);
   const already = rankCount(discardPile, rank);
   if (already >= 2) return true;
-  if (rank === "A" && already >= 1) return true;
+  if (already >= 1) return true;
+  const top = pileTop(discardPile);
+  if (!top) return false;
+  if (suitOf(top) === suitOf(cardKey) && Math.abs(rankValue(top) - rankValue(cardKey)) <= 2) {
+    return true;
+  }
   return false;
+}
+
+/** Higher means more likely another player can use the card immediately. */
+export function discardDanger(cardKey: string, discardPile: string[]): number {
+  let danger = 0;
+  if (discardGiftsMeld(cardKey, discardPile)) danger += 8;
+  const top = pileTop(discardPile);
+  if (top && rankOf(top) === rankOf(cardKey)) danger += 6;
+  if (rankCount(discardPile, rankOf(cardKey)) >= 1) danger += 3;
+  if (isAce(cardKey)) danger += 2;
+  if (isHighCard(cardKey)) danger += 1;
+  return danger;
 }
 
 export function personaHoldsCard(
@@ -137,7 +169,9 @@ export function personaHoldsCard(
   return false;
 }
 
-function compareDiscardCandidates(a: string, b: string, hand: string[]): number {
+function compareDiscardCandidates(a: string, b: string, hand: string[], discardPile: string[]): number {
+  const byDanger = discardDanger(a, discardPile) - discardDanger(b, discardPile);
+  if (byDanger !== 0) return byDanger;
   const byLink = connectionCount(a, hand) - connectionCount(b, hand);
   if (byLink !== 0) return byLink;
   const byPenalty = penalty(a) - penalty(b);
@@ -160,7 +194,7 @@ export function chooseSafeDiscard(params: {
   const pool = unplayable.length > 0 ? unplayable : hand;
   const safe = pool.filter((key) => !personaHoldsCard(key, discardPile, persona));
   const pickFrom = safe.length > 0 ? safe : pool;
-  return [...pickFrom].sort((a, b) => compareDiscardCandidates(a, b, hand))[0] ?? hand[0];
+  return [...pickFrom].sort((a, b) => compareDiscardCandidates(a, b, hand, discardPile))[0] ?? hand[0];
 }
 
 export function enforceSafePlayDecision(
@@ -239,6 +273,133 @@ function spokenLine(persona: AiPersonaDefinition, phase: "draw" | "play", notabl
   return pickPersonaDialogue(persona, notable ? DialogueAction.Play : DialogueAction.Discard);
 }
 
+function cloneMelds(melds: Record<number, string[][]>): Record<number, string[][]> {
+  return Object.fromEntries(
+    Object.entries(melds).map(([seat, groups]) => [Number(seat), groups.map((group) => [...group])]),
+  );
+}
+
+/** Greedy meld + lay-off pass used to score a discard pickup. */
+function playOutHand(
+  hand: string[],
+  melds: Record<number, string[][]>,
+  rules: RulesConfig,
+  seat: number,
+): { points: number; hand: string[]; melds: Record<number, string[][]> } {
+  let nextHand = [...hand];
+  const nextMelds = cloneMelds(melds);
+  const laid: string[][] = [];
+  const metas = [];
+
+  for (let guard = 0; guard < 8; guard++) {
+    const meld = findAnyMeld(nextHand, rules);
+    if (!meld) break;
+    const meta = validateMeldGroup(meld, rules);
+    if (!meta) break;
+    laid.push(meld);
+    metas.push(meta);
+    nextHand = removeKeys(nextHand, meld);
+    nextMelds[seat] = [...(nextMelds[seat] ?? []), meld];
+  }
+
+  const laidOff = collectLayOffs(nextHand, nextMelds, rules);
+  nextHand = laidOff.hand;
+  const layoffPoints = laidOff.layOffs.flat().reduce((sum, key) => sum + penalty(key), 0);
+  return {
+    points: scoreMelds(metas, laid, rules) + layoffPoints,
+    hand: nextHand,
+    melds: laidOff.melds,
+  };
+}
+
+function isJim(persona: AiPersonaDefinition): boolean {
+  return /jim/i.test(persona.displayName) || /jim/i.test(persona.id);
+}
+
+/**
+ * Choose a discard pickup depth when the pile can score points.
+ * Shirley refuses a deep scoop that leaves a fistful of extra cards;
+ * Jim will take that risk for a meld.
+ */
+export function chooseDiscardPickup(params: {
+  hand: string[];
+  discardPile: string[];
+  melds: Record<number, string[][]>;
+  rules: RulesConfig;
+  persona: AiPersonaDefinition;
+  seat: number;
+}): { take: boolean; depth: number; points: number } {
+  const { hand, discardPile, melds, rules, persona, seat } = params;
+  if (discardPile.length === 0) return { take: false, depth: 1, points: 0 };
+
+  const maxDepth = rules.turn.discardDeepPickupContract ? discardPile.length : 1;
+  let best: { depth: number; points: number; extra: number; leftover: number } | null = null;
+
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    const taken = discardPile.slice(-depth);
+    const deepest = taken[0];
+    if (!deepest) continue;
+    const nextHand = [...hand, ...taken];
+    if (depth > 1 && !cardCanBePlayed(nextHand, deepest, melds, rules)) continue;
+    if (depth === 1 && !cardCanBePlayed(nextHand, deepest, melds, rules)) continue;
+
+    const played = playOutHand(nextHand, melds, rules, seat);
+    if (played.points <= 0) continue;
+    const leftover = Math.max(0, played.hand.length - 1);
+    const extra = Math.max(0, taken.length - 1);
+    if (!best || played.points > best.points || (played.points === best.points && extra < best.extra)) {
+      best = { depth, points: played.points, extra, leftover };
+    }
+  }
+
+  if (!best) return { take: false, depth: 1, points: 0 };
+
+  if (isShirley(persona)) {
+    const tooManyExtras = best.extra >= 4 || best.leftover >= hand.length + 4;
+    if (tooManyExtras && best.points < 30) return { take: false, depth: 1, points: 0 };
+    if (best.extra >= 6) return { take: false, depth: 1, points: 0 };
+  } else if (!isJim(persona) && best.extra >= 7 && best.points < 25) {
+    return { take: false, depth: 1, points: 0 };
+  }
+
+  return { take: true, depth: best.depth, points: best.points };
+}
+
+export function enforceDrawDecision(
+  decision: AiDecisionPayload,
+  params: {
+    persona: AiPersonaDefinition;
+    rules: RulesConfig;
+    snapshot: VisibleGameSnapshot;
+  },
+): AiDecisionPayload {
+  if (decision.phaseContext !== "draw") return decision;
+  const pickup = chooseDiscardPickup({
+    hand: params.snapshot.yourHandKeys,
+    discardPile: discardPileFromSnapshot(params.snapshot),
+    melds: params.snapshot.meldsByPlayer,
+    rules: params.rules,
+    persona: params.persona,
+    seat: params.snapshot.currentPlayerSeat,
+  });
+  if (pickup.take) {
+    return {
+      ...decision,
+      phaseContext: "draw",
+      drawChoice: "take_discard",
+      discardTakeDepth: pickup.depth,
+      dialogue: decision.dialogue ?? spokenLine(params.persona, "draw", true),
+    };
+  }
+  return {
+    ...decision,
+    phaseContext: "draw",
+    drawChoice: "draw_stock",
+    discardTakeDepth: undefined,
+    dialogue: decision.drawChoice === "take_discard" ? spokenLine(params.persona, "draw", false) : decision.dialogue,
+  };
+}
+
 /** Offline-safe fallback useful for demos when `OPENAI_API_KEY` is unset. */
 export function heuristicDecision(params: {
   persona: AiPersonaDefinition;
@@ -252,15 +413,20 @@ export function heuristicDecision(params: {
   void params.history;
 
   if (phaseContext === "draw") {
-    const discardTop = snapshot.discardTop;
-    const takeDiscard =
-      discardTop !== null &&
-      cardCanBePlayed([...snapshot.yourHandKeys, discardTop], discardTop, snapshot.meldsByPlayer, rules);
+    const pickup = chooseDiscardPickup({
+      hand: snapshot.yourHandKeys,
+      discardPile: discardPileFromSnapshot(snapshot),
+      melds: snapshot.meldsByPlayer,
+      rules,
+      persona,
+      seat: snapshot.currentPlayerSeat,
+    });
 
     return {
       phaseContext: "draw",
-      drawChoice: takeDiscard ? "take_discard" : "draw_stock",
-      dialogue: spokenLine(persona, "draw", takeDiscard),
+      drawChoice: pickup.take ? "take_discard" : "draw_stock",
+      discardTakeDepth: pickup.take ? pickup.depth : undefined,
+      dialogue: spokenLine(persona, "draw", pickup.take),
     };
   }
 

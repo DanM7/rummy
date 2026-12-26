@@ -1,6 +1,7 @@
 "use client";
 
 import { useGameStore } from "@/store/game-store";
+import { SceneArtSettings } from "@/components/SceneArtSettings";
 import { AiDebugContent } from "@/components/DebugPanel";
 import { TurnNarrativesContent } from "@/components/TurnHistory";
 
@@ -8,9 +9,10 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onLeaveTable?: () => void;
+  playerName?: string;
 };
 
-export function SettingsDrawer({ open, onClose, onLeaveTable }: Props) {
+export function SettingsDrawer({ open, onClose, onLeaveTable, playerName = "Danny" }: Props) {
   const rules = useGameStore((s) => s.rules);
   const patch = useGameStore((s) => s.setRulesPatch);
   const winningScore = useGameStore((s) => s.winningScore);
@@ -54,9 +56,11 @@ export function SettingsDrawer({ open, onClose, onLeaveTable }: Props) {
             <h3 className="text-xs font-semibold uppercase tracking-[0.25em] text-blue-800">Score</h3>
             <p className="mt-2 text-sm font-semibold text-blue-900">
               {personas[0]?.displayName ?? "Shirley"} {game.scores[1] ?? 0} · {personas[1]?.displayName ?? "Jim"}{" "}
-              {game.scores[2] ?? 0} · Me {game.scores[0] ?? 0}
+              {game.scores[2] ?? 0} · {playerName} {game.scores[0] ?? 0}
             </p>
           </section>
+
+          <SceneArtSettings playerName={playerName} />
 
           <section id="rules-hand">
             <button
@@ -69,8 +73,9 @@ export function SettingsDrawer({ open, onClose, onLeaveTable }: Props) {
             <h3 className="mt-3 text-xs font-semibold uppercase tracking-[0.25em] text-blue-800">Rules / Hand</h3>
             <p className="mt-2 text-sm text-blue-900">Your hand: {hand.length ? hand.join("  ") : "No cards yet."}</p>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-blue-900">
+              <li>On a freshly dealt hand, you may lay a meld before the first draw.</li>
               <li>Draw from the stock, or take the top discard.</li>
-              <li>Taking more than the top card means you must meld the deepest card before you discard.</li>
+              <li>If you pick up more than the top discard, you must play the deepest card that turn. If you do not, those cards and anything you played go back.</li>
               <li>Melds are runs of three or more, or sets of three or four.</li>
             </ul>
           </section>
@@ -107,7 +112,7 @@ export function SettingsDrawer({ open, onClose, onLeaveTable }: Props) {
           <section>
             <h3 className="text-xs font-semibold uppercase tracking-[0.25em] text-blue-800">Opponent Speed</h3>
             <p className="mt-1 text-[11px] text-blue-700">
-              1x is the current table pace. 3x lets Shirley and Jim move immediately.
+              2x is the default table pace. 3x lets Shirley and Jim move immediately.
             </p>
             <div className="mt-3 flex gap-2">
               {([1, 2, 3] as const).map((speed) => (
@@ -187,7 +192,7 @@ export function SettingsDrawer({ open, onClose, onLeaveTable }: Props) {
                     })
                   }
                 />
-                Multi-card discard pickup + deepest card must be melded before discard
+                Multi-card discard pickup + deepest card must be played that turn
               </label>
               <label className="flex items-center gap-3">
                 <input

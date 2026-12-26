@@ -13,6 +13,11 @@ export interface RoundState {
   meldOwners?: Record<number, number[][]>;
   currentPlayer: number;
   phase: TurnPhase;
+  /**
+   * True on a freshly dealt hand until the first draw.
+   * The opening player may lay melds from the dealt hand before drawing.
+   */
+  openingPlay?: boolean;
   /** Card drawn this turn, if any */
   pendingDraw?: string;
   drewFromStock?: boolean;
@@ -21,6 +26,14 @@ export interface RoundState {
    * While still in hand, player may not discard to end the turn (house rule).
    */
   discardContractKey?: string;
+  /** Table state from just before a deep discard pickup, used to undo an unfinished contract. */
+  discardPickupUndo?: {
+    hands: string[][];
+    discard: string[];
+    melds: Record<number, string[][]>;
+    meldMetas: Record<number, ValidMeld[]>;
+    meldOwners?: Record<number, number[][]>;
+  };
 }
 
 export interface GameState {

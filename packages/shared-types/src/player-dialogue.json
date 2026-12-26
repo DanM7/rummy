@@ -11,6 +11,7 @@
     "Groan",
     "YourTurn",
     "Opening",
+    "OpeningPlay",
     "Idle",
     "React"
   ],
@@ -54,7 +55,11 @@
     "OneCard": {
       "toMe": [],
       "toJim": [],
-      "toAll": ["I'm down to one card, kiddo."]
+      "toAll": [
+        "I'm down to one card, kiddo.",
+        "One card left — that's the polite warning.",
+        "Down to one. We always said so; it's only fair."
+      ]
     },
     "Groan": {
       "toMe": [],
@@ -67,6 +72,11 @@
       "toAll": []
     },
     "Opening": {
+      "toMe": [],
+      "toJim": [],
+      "toAll": []
+    },
+    "OpeningPlay": {
       "toMe": [],
       "toJim": [],
       "toAll": []
@@ -121,7 +131,11 @@
     "OneCard": {
       "toMe": [],
       "toShirley": [],
-      "toAll": ["One card. Don't blink."]
+      "toAll": [
+        "One card. Don't blink.",
+        "One card. Fair warning — that's how we play.",
+        "Down to one. Your grandma would scold me if I didn't say."
+      ]
     },
     "Groan": {
       "toMe": [],
@@ -144,6 +158,11 @@
       "toShirley": [],
       "toAll": []
     },
+    "OpeningPlay": {
+      "toMe": [],
+      "toShirley": [],
+      "toAll": []
+    },
     "Idle": {
       "toMe": ["Cards are out whenever you are."],
       "toShirley": [],
@@ -162,6 +181,68 @@
         "turns": [
           { "speaker": "shirley", "audience": "toMe", "text": "Your move, kiddo." },
           { "speaker": "jim", "audience": "toMe", "text": "Go on, show us what you've got." }
+        ]
+      }
+    ],
+    "OpeningPlay": [
+      {
+        "id": "opening-play-wheaties",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toMe",
+            "text": "Well I'll be — cards on the table before you've even drawn!"
+          },
+          {
+            "speaker": "jim",
+            "audience": "toMe",
+            "text": "Show-off. I was still counting my sevens."
+          }
+        ]
+      },
+      {
+        "id": "opening-play-coffee",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toMe",
+            "text": "Look at that, kiddo. A meld right out of the deal."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toMe",
+            "text": "The coffee isn't even poured and you're making a scene."
+          }
+        ]
+      },
+      {
+        "id": "opening-play-lucky",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toMe",
+            "text": "Somebody ate their Wheaties this morning."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toMe",
+            "text": "Don't get comfortable. The deck still has opinions."
+          }
+        ]
+      },
+      {
+        "id": "opening-play-save-some",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toMe",
+            "text": "Already putting cards down? Save some for the rest of us."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toMe",
+            "text": "Hold on, we just sat down!"
+          }
         ]
       }
     ],

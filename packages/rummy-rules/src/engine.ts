@@ -47,6 +47,7 @@ export function dealRound(rules: RulesConfig, rng: () => number = Math.random): 
     meldOwners: emptyOwnersRecord(seatCount),
     currentPlayer: 0,
     phase: "draw",
+    openingPlay: true,
   };
 }
 
@@ -124,6 +125,35 @@ function canPlayKey(
   return canMeldIncludingKey(hand, key, rules) || findLayOffTarget(melds, [key], rules) !== null;
 }
 
+function cloneHands(hands: string[][]): string[][] {
+  return hands.map((hand) => [...hand]);
+}
+
+function cloneMelds(melds: Record<number, string[][]>): Record<number, string[][]> {
+  return Object.fromEntries(Object.entries(melds).map(([seat, groups]) => [Number(seat), groups.map((group) => [...group])]));
+}
+
+function cloneMetas(metas: Record<number, ValidMeld[]>): Record<number, ValidMeld[]> {
+  return Object.fromEntries(
+    Object.entries(metas).map(([seat, groups]) => [Number(seat), groups.map((meta) => ({ ...meta }))]),
+  );
+}
+
+function cloneOwners(owners: Record<number, number[][]> | undefined): Record<number, number[][]> | undefined {
+  if (!owners) return undefined;
+  return Object.fromEntries(Object.entries(owners).map(([seat, rows]) => [Number(seat), rows.map((row) => [...row])]));
+}
+
+function snapshotDiscardPickup(round: RoundState): NonNullable<RoundState["discardPickupUndo"]> {
+  return {
+    hands: cloneHands(round.hands),
+    discard: [...round.discard],
+    melds: cloneMelds(round.melds),
+    meldMetas: cloneMetas(round.meldMetas),
+    meldOwners: cloneOwners(round.meldOwners),
+  };
+}
+
 function ownersForSeat(round: RoundState, seat: number, groupCount: number, groupLengths: number[]): number[][] {
   const existing = round.meldOwners?.[seat];
   if (existing && existing.length === groupCount) return existing.map((row) => [...row]);
@@ -182,7 +212,12 @@ export function reduceGame(state: GameState, action: PlayerAction): GameState {
 
   if (state.roundComplete) return illegal("round already scored");
 
-  if (round.phase === "draw") {
+  const openingTablePlay =
+    Boolean(round.openingPlay) &&
+    round.phase === "draw" &&
+    (action.type === "LAY_MELDS" || action.type === "LAY_OFF");
+
+  if (round.phase === "draw" && !openingTablePlay) {
     if (action.type === "DRAW_STOCK") {
       if (round.stock.length === 0) {
         return completeRound(state, ["Stock exhausted — scoring the hand."]);
@@ -198,9 +233,11 @@ export function reduceGame(state: GameState, action: PlayerAction): GameState {
           stock,
           hands,
           phase: "play",
+          openingPlay: false,
           pendingDraw: card,
           drewFromStock: true,
           discardContractKey: undefined,
+          discardPickupUndo: undefined,
         },
         log: [...state.log, `Seat ${seat} drew from stock.`],
       };
@@ -231,9 +268,11 @@ export function reduceGame(state: GameState, action: PlayerAction): GameState {
           discard,
           hands,
           phase: "play",
+          openingPlay: false,
           pendingDraw: topTaken,
           drewFromStock: false,
           discardContractKey: deepPickup ? deepestTaken : undefined,
+          discardPickupUndo: deepPickup ? snapshotDiscardPickup(round) : undefined,
         },
         log: [
           ...state.log,
@@ -244,7 +283,7 @@ export function reduceGame(state: GameState, action: PlayerAction): GameState {
     return illegal("must draw stock or take discard");
   }
 
-  // phase play
+  // phase play, or opening melds from the dealt hand before the first draw
   if (action.type === "LAY_MELDS") {
     const combinedKeys = action.groups.flat();
     const uniq = new Set(combinedKeys);
@@ -375,7 +414,28 @@ export function reduceGame(state: GameState, action: PlayerAction): GameState {
 
     const contract = round.discardContractKey;
     if (contract && hand.includes(contract)) {
-      return illegal("must meld deepest discard pickup before discarding");
+      const undo = round.discardPickupUndo;
+      if (!undo) return illegal("must play deepest discard pickup");
+      return {
+        ...state,
+        round: {
+          ...round,
+          hands: cloneHands(undo.hands),
+          discard: [...undo.discard],
+          melds: cloneMelds(undo.melds),
+          meldMetas: cloneMetas(undo.meldMetas),
+          meldOwners: cloneOwners(undo.meldOwners),
+          phase: "draw",
+          pendingDraw: undefined,
+          drewFromStock: undefined,
+          discardContractKey: undefined,
+          discardPickupUndo: undefined,
+        },
+        log: [
+          ...state.log,
+          `Illegal move (${seat}): must play deepest discard pickup; cards were put back`,
+        ],
+      };
     }
 
     if (!rules.turn.allowDiscardImmediatelyAfterPickup && round.pendingDraw === cardKey) {
@@ -411,6 +471,8 @@ export function reduceGame(state: GameState, action: PlayerAction): GameState {
         pendingDraw: undefined,
         drewFromStock: undefined,
         discardContractKey: undefined,
+        discardPickupUndo: undefined,
+        openingPlay: false,
       },
       log,
     };

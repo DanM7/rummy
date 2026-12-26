@@ -41,6 +41,66 @@ describe("deal round", () => {
     expect(round.hands.every((hand) => hand.length === 7)).toBe(true);
     expect(round.discard).toHaveLength(0);
     expect(round.stock.length + round.discard.length + round.hands.flat().length).toBe(52);
+    expect(round.openingPlay).toBe(true);
+  });
+});
+
+describe("opening play before the first draw", () => {
+  const rules = defaultGrandparentsRules();
+
+  function openingState(): GameState {
+    return {
+      rules,
+      scores: [0, 0, 0],
+      log: [],
+      round: {
+        hands: [
+          ["AH", "AD", "AS", "2C", "5D", "7S", "9C"],
+          ["2D", "3D", "4D", "8C", "8H", "9H", "10S"],
+          ["5S", "6S", "7H", "JC", "JD", "KC", "KS"],
+        ],
+        stock: ["KD"],
+        discard: [],
+        melds: { 0: [], 1: [], 2: [] },
+        meldMetas: { 0: [], 1: [], 2: [] },
+        currentPlayer: 0,
+        phase: "draw",
+        openingPlay: true,
+      },
+    };
+  }
+
+  it("lets the opening player lay a dealt meld before drawing", () => {
+    const next = reduceGame(openingState(), { type: "LAY_MELDS", groups: [["AH", "AD", "AS"]] });
+    expect(next.round.phase).toBe("draw");
+    expect(next.round.openingPlay).toBe(true);
+    expect(next.round.hands[0]).toEqual(["2C", "5D", "7S", "9C"]);
+    expect(next.round.melds[0]).toEqual([["AH", "AD", "AS"]]);
+  });
+
+  it("still requires a draw before discarding on the opening turn", () => {
+    const laid = reduceGame(openingState(), { type: "LAY_MELDS", groups: [["AH", "AD", "AS"]] });
+    const discarded = reduceGame(laid, { type: "DISCARD", cardKey: "2C" });
+    expect(discarded.round.phase).toBe("draw");
+    expect(discarded.round.hands[0]).toEqual(["2C", "5D", "7S", "9C"]);
+    expect(discarded.log.at(-1)).toContain("must draw stock or take discard");
+  });
+
+  it("closes opening play after the first draw", () => {
+    const laid = reduceGame(openingState(), { type: "LAY_MELDS", groups: [["AH", "AD", "AS"]] });
+    const drawn = reduceGame(laid, { type: "DRAW_STOCK" });
+    expect(drawn.round.phase).toBe("play");
+    expect(drawn.round.openingPlay).toBe(false);
+    expect(drawn.round.hands[0]).toContain("KD");
+  });
+
+  it("does not allow a later player to meld before drawing", () => {
+    const game = openingState();
+    game.round.openingPlay = false;
+    game.round.currentPlayer = 1;
+    const next = reduceGame(game, { type: "LAY_MELDS", groups: [["2D", "3D", "4D"]] });
+    expect(next.round.melds[1]).toEqual([]);
+    expect(next.log.at(-1)).toContain("must draw stock or take discard");
   });
 });
 
@@ -154,7 +214,7 @@ describe("discard deep pickup contract", () => {
     expect(g.log.at(-1)).toContain("must be able to meld deepest discard pickup");
   });
 
-  it("blocks discard until deepest taken card is melded", () => {
+  it("puts the pickup and table plays back if the deepest taken card is not played", () => {
     const rules = defaultGrandparentsRules();
     const game: GameState = {
       rules,
@@ -177,9 +237,15 @@ describe("discard deep pickup contract", () => {
     let g = reduceGame(game, { type: "TAKE_DISCARD", depth: 3 });
     expect(g.round.discardContractKey).toBe("8H");
     expect(g.round.hands[0]).toEqual(["AH", "AD", "AS", "8H", "9H", "10H"]);
-    const handBefore = g.round.hands[0].join("|");
+    g = reduceGame(g, { type: "LAY_MELDS", groups: [["AH", "AD", "AS"]] });
+    expect(g.round.melds[0]).toEqual([["AH", "AD", "AS"]]);
     g = reduceGame(g, { type: "DISCARD", cardKey: "10H" });
-    expect(g.round.hands[0].join("|")).toBe(handBefore);
+    expect(g.round.phase).toBe("draw");
+    expect(g.round.hands[0]).toEqual(["AH", "AD", "AS"]);
+    expect(g.round.discard).toEqual(["8H", "9H", "10H"]);
+    expect(g.round.melds[0]).toEqual([]);
+    expect(g.round.discardContractKey).toBeUndefined();
+    expect(g.log.at(-1)).toContain("put back");
 
     let g2 = reduceGame(game, { type: "TAKE_DISCARD", depth: 3 });
     g2 = reduceGame(g2, { type: "LAY_MELDS", groups: [["8H", "9H", "10H"]] });

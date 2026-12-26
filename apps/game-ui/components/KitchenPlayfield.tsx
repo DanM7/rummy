@@ -1,23 +1,37 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { orderMeldKeysForDisplay, type RulesConfig } from "@rummy/rummy-rules";
-import { KitchenSprite } from "@/components/KitchenSprite";
+import { Conversation } from "@/components/Conversation";
+import { SceneBackdrop, SceneCharacter } from "@/components/SceneLayers";
 import { PlayingCard } from "@/components/PlayingCard";
 import {
-  KITCHEN_SPRITE,
   ME_GRIPS,
+  OPPONENT_GRIPS,
   SOURCE_HEIGHT,
   SOURCE_WIDTH,
-  SPRITE_BOX,
   place,
   u,
   type SourceBox,
 } from "@/lib/kitchen-sprites";
+import { findHintPlays, hintHighlights, type HintColor } from "@/lib/hint-plays";
 import { inferPlayAction } from "@/lib/play-selection";
 import { meldsOwnedBySeat } from "@/lib/owned-melds";
 import { sortHandKeys, type HandSortMode } from "@/lib/sort-hand";
-import { bubbleBackground } from "@/lib/table-talk";
+import { speechFadeMs } from "@/lib/table-talk";
+import { meldRowWidth, type SeatMeldGrow } from "@/lib/meld-placement";
+import {
+  ACTION_BTN_HEIGHT,
+  DRAW_ROW_GAP,
+  HAND_CARD_WIDTH,
+  HAND_SELECT_LIFT,
+  TABLE_BTN_GAP,
+  actionButtonTop,
+  computeDrawRowShift,
+  layoutPlayerMelds,
+  layoutSeatMelds,
+  shiftBoxY,
+} from "@/lib/table-layout";
 import { useGameStore } from "@/store/game-store";
 
 type Props = {
@@ -35,8 +49,6 @@ type Props = {
 };
 
 /* Element boxes, in pixels of the 756×1344 reference wireframe. */
-/** Shared conversation strip: full playfield width so the scroller sits on the right edge. */
-const CHAT_PANEL: SourceBox = [0, 8, 756, 176];
 /** Opponent / round label: below DRAW/Discard, above the player's melds. */
 const TURN_MARK: SourceBox = [150, 728, 606, 772];
 const MENU_BTN: SourceBox = [8, 1282, 78, 1338];
@@ -52,22 +64,32 @@ const DISCARD_CARD = 64;
 const DISCARD_SPREAD = DISCARD_CARD * 0.82;
 const DISCARD_PILE: SourceBox = [215, 592, VIEW_TABLE_BTN[0] - 6, 724];
 const VIEW_TABLE_CARD = 93;
+/** Discard-pile picker cards: 50% larger than the table-view size. */
+const DISCARD_VIEW_CARD = Math.round(VIEW_TABLE_CARD * 1.5);
+/** Default selection ring is 4; discard picker uses 50% thicker. */
+const DISCARD_SELECT_RING = 6;
 /** Player melds sit under the turn label and may extend past the table, but stay on screen. */
-const TABLE_MELDS: SourceBox = [8, 780, 748, 918];
-const PLAY_BTN: SourceBox = [82, 930, 262, 988];
-const DISCARD_BTN: SourceBox = [288, 930, 468, 988];
-const ORGANIZE_BTN: SourceBox = [494, 930, 674, 988];
-const REVIEW_ROUND_BTN: SourceBox = [82, 930, 674, 988];
+const TABLE_MELDS_BASE: SourceBox = [8, 780, 748, 918];
+const HINT_BTN: SourceBox = [656, 1282, 748, 1338];
 const ILLEGAL_MOVE: SourceBox = [90, 720, 666, 772];
+const HINT_PULSE_MS = 5500;
 
-const HAND_CARD_WIDTH = 100;
 /** Interactive hand fan — lowered toward Me so a selected card stays below the action buttons. */
 const HAND_TOP = 1048;
 /** Tiny face-up cards held by Me (source px relative to sprite box). */
 const HELD_CARD_WIDTH = 30;
-/** ~10% larger than the previous 46 / 48 table-card sizes. */
-const SEAT_MELD_CARD = 51;
-const TABLE_MELD_CARD = 53;
+const ACTION_BTN_TOP = actionButtonTop(HAND_TOP);
+const PLAY_BTN: SourceBox = [82, ACTION_BTN_TOP, 262, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
+const DISCARD_BTN: SourceBox = [288, ACTION_BTN_TOP, 468, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
+const ORGANIZE_BTN: SourceBox = [494, ACTION_BTN_TOP, 674, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
+const REVIEW_ROUND_BTN: SourceBox = [82, ACTION_BTN_TOP, 674, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
+/** Player melds use the extra table opened by lowering the action buttons. */
+const TABLE_MELDS: SourceBox = [
+  TABLE_MELDS_BASE[0],
+  TABLE_MELDS_BASE[1],
+  TABLE_MELDS_BASE[2],
+  ACTION_BTN_TOP - TABLE_BTN_GAP,
+];
 
 function KitchenButton({
   box,
@@ -76,6 +98,8 @@ function KitchenButton({
   children,
   fontSize = 24,
   pulse = false,
+  hintColor = null,
+  hintPulseKey = 0,
 }: {
   box: SourceBox;
   onClick: () => void;
@@ -83,13 +107,32 @@ function KitchenButton({
   children: ReactNode;
   fontSize?: number;
   pulse?: boolean;
+  hintColor?: HintColor | null;
+  hintPulseKey?: number;
 }) {
+  const hinting = Boolean(hintColor);
+  const nodeRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const node = nodeRef.current;
+    if (!node || !hinting) return;
+    node.style.animation = "none";
+    void node.offsetWidth;
+    node.style.animation = "";
+  }, [hinting, hintColor, hintPulseKey]);
+
   return (
     <button
+      ref={nodeRef}
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={pulse ? "kitchen-btn draw-ready-pulse" : "kitchen-btn"}
+      className={
+        hinting
+          ? `kitchen-btn hint-pulse hint-pulse-${hintColor}`
+          : pulse
+            ? "kitchen-btn draw-ready-pulse"
+            : "kitchen-btn"
+      }
       style={{ ...place(box), fontSize: u(fontSize), borderRadius: u(10), borderWidth: u(3) }}
     >
       {children}
@@ -97,78 +140,7 @@ function KitchenButton({
   );
 }
 
-function Conversation({
-  lines,
-  seatName,
-}: {
-  lines: { seat: number; text: string }[];
-  seatName: (seat: number) => string;
-}) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const newest = lines.at(-1)?.text ?? "";
-  const [typed, setTyped] = useState(newest);
-
-  useEffect(() => {
-    setTyped("");
-    let i = 0;
-    const id = window.setInterval(() => {
-      i += 1;
-      setTyped(newest.slice(0, i));
-      if (i >= newest.length) window.clearInterval(id);
-    }, 28);
-    return () => window.clearInterval(id);
-  }, [newest]);
-
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [lines, typed]);
-
-  return (
-    <div
-      ref={scroller}
-      className="chat-scroll z-20 overflow-y-scroll"
-      style={place(CHAT_PANEL)}
-      aria-label="Table conversation"
-    >
-      <div
-        className="flex min-h-full flex-col justify-end"
-        style={{ gap: u(8), padding: `${u(6)} ${u(22)} ${u(8)} ${u(12)}` }}
-      >
-        {lines.map((line, i) => {
-          const mine = line.seat !== 1;
-          const isNewest = i === lines.length - 1;
-          const text = isNewest ? typed : line.text;
-          const name = seatName(line.seat);
-          return (
-            <div
-              key={`${i}-${line.seat}-${line.text}`}
-              className={`chat-rise flex ${mine ? "justify-end" : "justify-start"}`}
-            >
-              <p
-                className="w-fit max-w-[78%] border-solid border-[#222] text-[#141414]"
-                style={{
-                  background: bubbleBackground(line.seat),
-                  borderWidth: u(3),
-                  borderRadius: u(18),
-                  padding: `${u(6)} ${u(12)}`,
-                  fontSize: u(18),
-                  lineHeight: 1.15,
-                }}
-              >
-                <span className="font-extrabold">{name}:</span> {text}
-                {isNewest && typed.length < newest.length ? <span aria-hidden>|</span> : null}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function TurnMark({ label }: { label: string }) {
+function TurnMark({ label, box }: { label: string; box: SourceBox }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     const canvas = document.createElement("canvas");
@@ -192,7 +164,7 @@ function TurnMark({ label }: { label: string }) {
       alt={label}
       draggable={false}
       className="pointer-events-none absolute select-none"
-      style={{ ...place(TURN_MARK), imageRendering: "pixelated", opacity: 0.42 }}
+      style={{ ...place(box), imageRendering: "pixelated", opacity: 0.42 }}
     />
   );
 }
@@ -212,8 +184,8 @@ function MeldRow({
   style: CSSProperties;
 }) {
   const ordered = orderMeldKeysForDisplay(keys, rules);
-  const step =
-    ordered.length > 1 ? Math.min(cardWidth * 0.82, (maxWidth - cardWidth) / (ordered.length - 1)) : 0;
+  const rowWidth = meldRowWidth(ordered.length, cardWidth, maxWidth);
+  const step = ordered.length > 1 ? (rowWidth - cardWidth) / (ordered.length - 1) : 0;
   return (
     <div className="absolute" style={{ ...style, height: u(cardWidth * 1.4), width: u(cardWidth + step * (ordered.length - 1)) }}>
       {ordered.map((key, i) => (
@@ -228,76 +200,51 @@ function MeldRow({
   );
 }
 
-function meldRowWidth(keys: string[], cardWidth: number, maxWidth: number): number {
-  if (keys.length <= 1) return cardWidth;
-  const step = Math.min(cardWidth * 0.82, (maxWidth - cardWidth) / (keys.length - 1));
-  return cardWidth + step * (keys.length - 1);
-}
-
-function SeatMelds({ box, melds, rules }: { box: SourceBox; melds: string[][]; rules: RulesConfig }) {
-  const cardWidth = SEAT_MELD_CARD;
-  const cardHeight = cardWidth * 1.4;
-  const areaWidth = box[2] - box[0];
-  const areaHeight = box[3] - box[1];
-  const rowStep =
-    melds.length > 1 ? Math.min(cardHeight + 10, (areaHeight - cardHeight) / (melds.length - 1)) : 0;
+function SeatMelds({
+  box,
+  melds,
+  rules,
+  grow,
+}: {
+  box: SourceBox;
+  melds: string[][];
+  rules: RulesConfig;
+  grow: SeatMeldGrow;
+}) {
+  const { cardWidth, placed } = layoutSeatMelds(melds, box, grow, SOURCE_WIDTH);
   return (
-    <div style={place(box)}>
-      {melds.map((keys, i) => (
+    <div className="overflow-visible" style={place(box)}>
+      {placed.map(({ keys, x: left, y: top, width }) => (
         <MeldRow
           key={keys.join("|")}
           keys={keys}
           rules={rules}
           cardWidth={cardWidth}
-          maxWidth={areaWidth}
-          style={{ left: u(4), top: u(i * rowStep) }}
+          maxWidth={width}
+          style={{ left: u(left), top: u(top) }}
         />
       ))}
     </div>
   );
 }
 
-function packMeldRows(
-  melds: string[][],
-  cardWidth: number,
-  areaWidth: number,
-): { keys: string[]; x: number; y: number; width: number }[][] {
-  const cardHeight = cardWidth * 1.4;
-  const gap = 14;
-  const rows: { keys: string[]; x: number; y: number; width: number }[][] = [[]];
-  let x = 0;
-  let y = 0;
-
-  for (const keys of melds) {
-    const width = meldRowWidth(keys, cardWidth, areaWidth);
-    if (x > 0 && x + width > areaWidth) {
-      rows.push([]);
-      x = 0;
-      y += cardHeight + gap;
-    }
-    rows[rows.length - 1]?.push({ keys, x, y, width });
-    x += width + gap;
-  }
-
-  return rows.filter((row) => row.length > 0);
-}
-
 /**
- * Player table melds: at most two rows. Extra groups shrink the cards so they
- * stay on screen instead of wrapping onto a third row.
+ * Player table melds: first group centered on the row closest to the player,
+ * then left, then right. A second row is used only when the near row is full.
+ * Extra groups shrink the cards so they stay on screen.
  */
-function TableMelds({ melds, rules }: { melds: string[][]; rules: RulesConfig }) {
-  const areaWidth = TABLE_MELDS[2] - TABLE_MELDS[0];
-  let cardWidth = TABLE_MELD_CARD;
-  let rows = packMeldRows(melds, cardWidth, areaWidth);
-  while (rows.length > 2 && cardWidth > 28) {
-    cardWidth -= 2;
-    rows = packMeldRows(melds, cardWidth, areaWidth);
-  }
-  const placed = rows.slice(0, 2).flat();
-
+function TableMelds({
+  melds,
+  rules,
+  area,
+}: {
+  melds: string[][];
+  rules: RulesConfig;
+  area: SourceBox;
+}) {
+  const { cardWidth, placed } = layoutPlayerMelds(melds, area);
   return (
-    <div style={place(TABLE_MELDS)}>
+    <div style={place(area)}>
       {placed.map(({ keys, x: left, y: top, width }) => (
         <MeldRow
           key={keys.join("|")}
@@ -318,6 +265,8 @@ function HandFan({
   interactive,
   freshKeys,
   freshFading,
+  hintColors,
+  hintPulseKey,
   onToggle,
 }: {
   keys: string[];
@@ -325,6 +274,8 @@ function HandFan({
   interactive: boolean;
   freshKeys: Set<string>;
   freshFading: boolean;
+  hintColors: Record<string, HintColor>;
+  hintPulseKey: number;
   onToggle: (key: string) => void;
 }) {
   const n = keys.length;
@@ -336,7 +287,7 @@ function HandFan({
         const t = mid === 0 ? 0 : (i - mid) / mid;
         const isSelected = selected.has(key);
         const x = SOURCE_WIDTH / 2 - HAND_CARD_WIDTH / 2 + t * spread;
-        const y = HAND_TOP + t * t * 64 - (isSelected ? 34 : 0);
+        const y = HAND_TOP + t * t * 64 - (isSelected ? HAND_SELECT_LIFT : 0);
         return (
           <PlayingCard
             key={key}
@@ -345,6 +296,8 @@ function HandFan({
             selected={isSelected}
             fresh={freshKeys.has(key)}
             freshFading={freshFading}
+            hintColor={hintColors[key] ?? null}
+            hintPulseKey={hintPulseKey}
             onClick={interactive ? () => onToggle(key) : undefined}
             style={{
               position: "absolute",
@@ -370,10 +323,14 @@ function MeHeldCards({
   keys,
   freshKeys,
   freshFading,
+  hintColors,
+  hintPulseKey,
 }: {
   keys: string[];
   freshKeys: Set<string>;
   freshFading: boolean;
+  hintColors: Record<string, HintColor>;
+  hintPulseKey: number;
 }) {
   if (keys.length === 0) return null;
   const leftCount = keys.length === 1 ? 0 : Math.floor(keys.length / 2);
@@ -397,6 +354,8 @@ function MeHeldCards({
               width={HELD_CARD_WIDTH}
               fresh={freshKeys.has(key)}
               freshFading={freshFading}
+              hintColor={hintColors[key] ?? null}
+              hintPulseKey={hintPulseKey}
               style={{
                 position: "absolute",
                 left: u(gx - HELD_CARD_WIDTH / 2 + (i - mid) * 3),
@@ -414,6 +373,43 @@ function MeHeldCards({
   );
 }
 
+/** Face-down fan matching how many cards an opponent is actually holding. */
+function OpponentHeldCards({
+  count,
+  grip,
+}: {
+  count: number;
+  grip: readonly [number, number, number];
+}) {
+  if (count <= 0) return null;
+  const [gx, gy, lean] = grip;
+  const cardWidth = 28;
+  const height = cardWidth * 1.4;
+  const mid = (count - 1) / 2;
+  const spread = Math.min(5, 24 / Math.max(1, count));
+  const step = Math.min(5, 32 / Math.max(1, count - 1) || 5);
+  return (
+    <>
+      {Array.from({ length: count }, (_, i) => (
+        <PlayingCard
+          key={`opp-held-${gx}-${i}`}
+          faceDown
+          width={cardWidth}
+          style={{
+            position: "absolute",
+            left: u(gx - cardWidth / 2 + (i - mid) * step),
+            top: u(gy - height + 6),
+            zIndex: 18 + i,
+            transform: `rotate(${lean + (i - mid) * spread}deg)`,
+            transformOrigin: "50% 100%",
+            pointerEvents: "none",
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
 function discardFanStep(count: number, cardWidth: number, areaWidth: number): number {
   if (count <= 1) return 0;
   const spreadWidth = cardWidth + (count - 1) * DISCARD_SPREAD;
@@ -424,16 +420,22 @@ function discardFanStep(count: number, cardWidth: number, areaWidth: number): nu
 /** Fan the whole discard pile left→right so every card is visible at a glance. */
 function DiscardFan({
   discard,
+  pile,
   onOpen,
   pulse = false,
+  hintColors,
+  hintPulseKey,
 }: {
   discard: string[];
+  pile: SourceBox;
   onOpen: () => void;
   pulse?: boolean;
+  hintColors: Record<string, HintColor>;
+  hintPulseKey: number;
 }) {
   const n = discard.length;
   const cardWidth = DISCARD_CARD;
-  const areaWidth = DISCARD_PILE[2] - DISCARD_PILE[0];
+  const areaWidth = pile[2] - pile[0];
   const step = discardFanStep(n, cardWidth, areaWidth);
 
   return (
@@ -441,8 +443,7 @@ function DiscardFan({
       type="button"
       onClick={n > 0 ? onOpen : undefined}
       disabled={n === 0}
-      className={pulse ? "draw-ready-pulse" : undefined}
-      style={place(DISCARD_PILE)}
+      style={place(pile)}
       aria-label={n ? `Discard pile, ${n} cards` : "Discard pile empty"}
     >
       {discard.map((key, i) => (
@@ -450,6 +451,9 @@ function DiscardFan({
           key={`${key}-${i}`}
           cardKey={key}
           width={cardWidth}
+          readyPulse={pulse}
+          hintColor={hintColors[key] ?? null}
+          hintPulseKey={hintPulseKey}
           style={{
             position: "absolute",
             left: u(i * step),
@@ -509,13 +513,13 @@ function DiscardTakeOverlay({
         X
       </button>
       <div
-        className="flex h-full w-full flex-col"
+        className="flex h-full w-full flex-col overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
         <p className="font-bold text-white" style={{ fontSize: u(48), marginBottom: u(8) }}>
           Discard
         </p>
-        <div className="flex min-h-0 flex-1 flex-wrap content-start overflow-y-auto" style={{ gap: u(16) }}>
+        <div className="flex min-h-0 flex-wrap content-start overflow-y-auto" style={{ gap: u(16) }}>
           {discard.map((key, i) => {
             const depth = discard.length - i;
             const pickable = canTake && (deepDiscard || i === discard.length - 1);
@@ -523,8 +527,9 @@ function DiscardTakeOverlay({
               <PlayingCard
                 key={`${key}-${i}`}
                 cardKey={key}
-                width={VIEW_TABLE_CARD}
+                width={DISCARD_VIEW_CARD}
                 selected={i >= firstSelected}
+                selectedRing={DISCARD_SELECT_RING}
                 onClick={pickable ? () => onSelectDepth(depth) : undefined}
               />
             );
@@ -596,7 +601,7 @@ function ViewTableOverlay({
 }
 
 export function KitchenPlayfield({
-  playerName = "Me",
+  playerName = "Danny",
   selected,
   handSortMode,
   onToggle,
@@ -611,6 +616,7 @@ export function KitchenPlayfield({
   const game = useGameStore((s) => s.game);
   const personas = useGameStore((s) => s.personas);
   const chat = useGameStore((s) => s.chat);
+  const opponentSpeed = useGameStore((s) => s.opponentSpeed);
   const aiLoading = useGameStore((s) => s.aiLoading);
   const roundReview = useGameStore((s) => s.roundReview);
   const [viewTable, setViewTable] = useState(false);
@@ -620,7 +626,13 @@ export function KitchenPlayfield({
   const [freshFading, setFreshFading] = useState(false);
   const [illegalBanner, setIllegalBanner] = useState<string | null>(null);
   const [illegalFading, setIllegalFading] = useState(false);
+  const [hintHand, setHintHand] = useState<Record<string, HintColor>>({});
+  const [hintDiscard, setHintDiscard] = useState<Record<string, HintColor>>({});
+  const [hintDraw, setHintDraw] = useState(false);
+  const [hintDiscardButton, setHintDiscardButton] = useState(false);
+  const [hintPulseKey, setHintPulseKey] = useState(0);
   const prevHandRef = useRef<string[] | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
 
   const round = game.round;
   const rules = game.rules;
@@ -659,9 +671,11 @@ export function KitchenPlayfield({
       return;
     }
     setIllegalBanner(
-      illegalLog.includes("deepest")
-        ? "You can dig past the top card only if you can meld the deepest one."
-        : illegalLog.includes("cannot be played")
+      illegalLog.includes("put back")
+        ? "You have to play the deepest card you picked up. Those cards and your plays were put back."
+        : illegalLog.includes("deepest")
+          ? "You can dig past the top card only if you can meld the deepest one."
+          : illegalLog.includes("cannot be played")
           ? "Those cards can’t be played."
           : "That move isn’t allowed right now.",
     );
@@ -682,18 +696,80 @@ export function KitchenPlayfield({
   const seatName = (seat: number) => (seat === 0 ? playerName : seat === 1 ? shirleyName : jimName);
 
   const discard = round.discard;
+  const shirleyMelds = meldsOwnedBySeat(round, 1, rules);
+  const jimMelds = meldsOwnedBySeat(round, 2, rules);
+  const playerMelds = meldsOwnedBySeat(round, 0, rules);
+  const opponentBottom = Math.max(
+    layoutSeatMelds(shirleyMelds, MELDS_SHIRLEY, "left", SOURCE_WIDTH).bottom,
+    layoutSeatMelds(jimMelds, MELDS_JIM, "right", SOURCE_WIDTH).bottom,
+  );
+  const playerTop = layoutPlayerMelds(playerMelds, TABLE_MELDS).top;
+  const drawRowShift = computeDrawRowShift({
+    opponentBottom,
+    discardTop: DISCARD_PILE[1],
+    discardBottom: DISCARD_PILE[3],
+    playerTop,
+    gap: DRAW_ROW_GAP,
+  });
+  const viewTableBtn = shiftBoxY(VIEW_TABLE_BTN, drawRowShift);
+  const drawBtn = shiftBoxY(DRAW_BTN, drawRowShift);
+  const drawPile = shiftBoxY(DRAW_PILE, drawRowShift);
+  const discardPile = shiftBoxY(DISCARD_PILE, drawRowShift);
+  const turnMark = shiftBoxY(TURN_MARK, drawRowShift);
+  const illegalMove = shiftBoxY(ILLEGAL_MOVE, drawRowShift);
 
   const roundLocked = Boolean(game.roundComplete) || roundReview.open || roundReview.awaitingReview;
   const canDraw = !roundLocked && !aiLoading && isHumanTurn && round.phase === "draw" && round.stock.length > 0;
   const canTake = !roundLocked && !aiLoading && isHumanTurn && round.phase === "draw" && discard.length > 0;
-  const canPlay =
-    !roundLocked &&
-    !aiLoading &&
-    isHumanTurn &&
-    round.phase === "play" &&
-    inferPlayAction(Array.from(selected), round.melds, rules) !== null;
+  const canOpenPlay =
+    !roundLocked && !aiLoading && isHumanTurn && round.phase === "draw" && Boolean(round.openingPlay);
+  const canTablePlay = (!roundLocked && !aiLoading && isHumanTurn && round.phase === "play") || canOpenPlay;
+  const canPlay = canTablePlay && inferPlayAction(Array.from(selected), round.melds, rules) !== null;
   const canDiscard = !roundLocked && !aiLoading && isHumanTurn && round.phase === "play";
+  const canHint = !roundLocked && !aiLoading && isHumanTurn && hand.length > 0;
   const showReviewRound = roundReview.awaitingReview && !roundReview.open;
+  const tableFingerprint = `${round.phase}|${humanHandFingerprint}|${discard.join(",")}|${JSON.stringify(round.melds)}`;
+
+  useEffect(() => {
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+    setHintHand({});
+    setHintDiscard({});
+    setHintDraw(false);
+    setHintDiscardButton(false);
+  }, [tableFingerprint]);
+
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+    };
+  }, []);
+
+  const showHint = () => {
+    const result = findHintPlays({
+      hand: humanHand,
+      discard,
+      melds: round.melds,
+      rules,
+      phase: round.phase,
+    });
+    const highlights = hintHighlights(result);
+    setHintHand(highlights.hand);
+    setHintDiscard(highlights.discard);
+    setHintDraw(highlights.draw && canDraw);
+    setHintDiscardButton(highlights.discardButton && canDiscard);
+    setHintPulseKey((key) => key + 1);
+    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => {
+      setHintHand({});
+      setHintDiscard({});
+      setHintDraw(false);
+      setHintDiscardButton(false);
+      hintTimerRef.current = null;
+    }, HINT_PULSE_MS);
+  };
 
   const winnerName =
     roundReview.winnerSeat === undefined
@@ -705,9 +781,7 @@ export function KitchenPlayfield({
     ? winnerName
       ? `${winnerName.toUpperCase()} WINS`
       : "ROUND OVER"
-    : isHumanTurn
-      ? null
-      : `${seatName(round.currentPlayer).toUpperCase()}'S TURN`;
+    : null;
 
   return (
     <div
@@ -724,21 +798,15 @@ export function KitchenPlayfield({
         }}
       >
         <div className="absolute inset-0 overflow-hidden" style={{ ["--u" as string]: `calc(100cqw / ${SOURCE_WIDTH})` }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={KITCHEN_SPRITE.plate}
-            alt=""
-            aria-hidden
-            draggable={false}
-            className="pointer-events-none absolute inset-0 h-full w-full select-none"
-          />
+          <SceneBackdrop />
+          <SceneCharacter who="shirley" name={shirleyName} />
+          <SceneCharacter who="jim" name={jimName} />
+          <OpponentHeldCards count={round.hands[1]?.length ?? 0} grip={OPPONENT_GRIPS.shirley} />
+          <OpponentHeldCards count={round.hands[2]?.length ?? 0} grip={OPPONENT_GRIPS.jim} />
 
-          <KitchenSprite src={KITCHEN_SPRITE.shirley} alt={shirleyName} box={SPRITE_BOX.shirley} />
-          <KitchenSprite src={KITCHEN_SPRITE.jim} alt={jimName} box={SPRITE_BOX.jim} />
+          <Conversation lines={chat} seatName={seatName} fadeMs={speechFadeMs(opponentSpeed)} />
 
-          <Conversation lines={chat} seatName={seatName} />
-
-          <KitchenButton box={VIEW_TABLE_BTN} onClick={() => setViewTable(true)} fontSize={18}>
+          <KitchenButton box={viewTableBtn} onClick={() => setViewTable(true)} fontSize={18}>
             <span className="leading-none">
               VIEW
               <br />
@@ -746,10 +814,17 @@ export function KitchenPlayfield({
             </span>
           </KitchenButton>
 
-          <SeatMelds box={MELDS_SHIRLEY} melds={meldsOwnedBySeat(round, 1)} rules={rules} />
-          <SeatMelds box={MELDS_JIM} melds={meldsOwnedBySeat(round, 2)} rules={rules} />
+          <SeatMelds box={MELDS_SHIRLEY} melds={shirleyMelds} rules={rules} grow="left" />
+          <SeatMelds box={MELDS_JIM} melds={jimMelds} rules={rules} grow="right" />
 
-          <KitchenButton box={DRAW_BTN} onClick={onDrawStock} disabled={!canDraw} pulse={canDraw}>
+          <KitchenButton
+            box={drawBtn}
+            onClick={onDrawStock}
+            disabled={!canDraw}
+            pulse={canDraw}
+            hintColor={hintDraw ? "orange" : null}
+            hintPulseKey={hintPulseKey}
+          >
             DRAW
           </KitchenButton>
           <button
@@ -758,7 +833,7 @@ export function KitchenPlayfield({
             disabled={!canDraw}
             aria-label={`Draw pile (${round.stock.length} cards)`}
             title={`${round.stock.length} cards left`}
-            style={place(DRAW_PILE)}
+            style={place(drawPile)}
           >
             {[0, 1, 2].map((i) => (
               <PlayingCard key={i} faceDown width={58} style={{ position: "absolute", left: u(i * 2), top: u(-i * 3) }} />
@@ -766,16 +841,19 @@ export function KitchenPlayfield({
           </button>
           <DiscardFan
             discard={discard}
+            pile={discardPile}
             pulse={canTake}
+            hintColors={hintDiscard}
+            hintPulseKey={hintPulseKey}
             onOpen={() => {
               setDiscardTakeDepth(1);
               setDiscardOpen(true);
             }}
           />
 
-          {turnLabel ? <TurnMark label={turnLabel} /> : null}
+          {turnLabel ? <TurnMark label={turnLabel} box={turnMark} /> : null}
 
-          <TableMelds melds={meldsOwnedBySeat(round, 0)} rules={rules} />
+          <TableMelds melds={playerMelds} rules={rules} area={TABLE_MELDS} />
 
           {showReviewRound ? (
             <KitchenButton box={REVIEW_ROUND_BTN} onClick={onReviewRound} fontSize={22}>
@@ -786,10 +864,16 @@ export function KitchenPlayfield({
               <KitchenButton box={PLAY_BTN} onClick={onPlay} disabled={!canPlay}>
                 PLAY
               </KitchenButton>
-              <KitchenButton box={DISCARD_BTN} onClick={onDiscard} disabled={!canDiscard}>
+              <KitchenButton
+                box={DISCARD_BTN}
+                onClick={onDiscard}
+                disabled={!canDiscard}
+                hintColor={hintDiscardButton ? "orange" : null}
+                hintPulseKey={hintPulseKey}
+              >
                 DISCARD
               </KitchenButton>
-              <KitchenButton box={ORGANIZE_BTN} onClick={onOrganize} disabled={hand.length === 0} fontSize={18}>
+              <KitchenButton box={ORGANIZE_BTN} onClick={onOrganize} disabled={hand.length === 0}>
                 ORGANIZE
               </KitchenButton>
             </>
@@ -798,13 +882,21 @@ export function KitchenPlayfield({
           <HandFan
             keys={hand}
             selected={selected}
-            interactive={!roundLocked && !aiLoading && isHumanTurn && round.phase === "play"}
+            interactive={canTablePlay}
             freshKeys={freshKeys}
             freshFading={freshFading}
+            hintColors={hintHand}
+            hintPulseKey={hintPulseKey}
             onToggle={onToggle}
           />
-          <MeHeldCards keys={hand} freshKeys={freshKeys} freshFading={freshFading} />
-          <KitchenSprite src={KITCHEN_SPRITE.me} alt={playerName} box={SPRITE_BOX.me} style={{ zIndex: 40 }} />
+          <MeHeldCards
+            keys={hand}
+            freshKeys={freshKeys}
+            freshFading={freshFading}
+            hintColors={hintHand}
+            hintPulseKey={hintPulseKey}
+          />
+          <SceneCharacter who="me" name={playerName} zIndex={40} />
 
           <button
             type="button"
@@ -816,6 +908,10 @@ export function KitchenPlayfield({
             📝
           </button>
 
+          <KitchenButton box={HINT_BTN} onClick={showHint} disabled={!canHint} fontSize={20}>
+            HINT
+          </KitchenButton>
+
           {illegalBanner ? (
             <p
               className={[
@@ -824,7 +920,7 @@ export function KitchenPlayfield({
               ]
                 .filter(Boolean)
                 .join(" ")}
-              style={{ ...place(ILLEGAL_MOVE), fontSize: u(18) }}
+              style={{ ...place(illegalMove), fontSize: u(18) }}
             >
               {illegalBanner}
             </p>
@@ -836,7 +932,7 @@ export function KitchenPlayfield({
               rules={rules}
               rows={[1, 2, 0].map((seat) => ({
                 title: seat === 0 ? `${playerName}'s Melds` : `${seatName(seat)}'s Melds`,
-                melds: meldsOwnedBySeat(round, seat),
+                melds: meldsOwnedBySeat(round, seat, rules),
               }))}
             />
           ) : null}

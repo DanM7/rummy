@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
 import {
   createInitialGame,
   dealNextRound,
@@ -39,6 +40,12 @@ import {
   MID_GAME_PERSONAS,
 } from "@/lib/mid-game-demo";
 import { buildRoundReview, type SeatRoundReview } from "@/lib/round-review";
+import {
+  GAME_CACHE_KEY,
+  GAME_CACHE_VERSION,
+  isCachedGameState,
+  type CachedGameState,
+} from "@/lib/game-cache";
 
 const HUMAN_SEAT = 0;
 let tableEpoch = 0;
@@ -66,6 +73,10 @@ type GameStore = {
   lastAiTrace: string;
   aiLoading: boolean;
   opponentSpeed: OpponentSpeed;
+  /** True while a dealt table should survive a browser refresh. */
+  tableActive: boolean;
+  openingPlayAnnounced: boolean;
+  hasHydrated: boolean;
   setRulesPatch: (patch: Partial<RulesConfig>) => void;
   setWinningScore: (score: number) => void;
   setOpponentSpeed: (speed: OpponentSpeed) => void;
@@ -76,6 +87,9 @@ type GameStore = {
   newRound: () => void;
   continueAfterRoundReview: () => void;
   openRoundReview: () => void;
+  leaveTable: () => void;
+  markHydrated: () => void;
+  resumeCachedTable: () => void;
   dispatchHuman: (action: PlayerAction) => void;
   runAiTurn: () => Promise<void>;
   appendHistory: (entry: AiTurnHistoryEntry) => void;
@@ -127,7 +141,9 @@ function seededRng(seed: number): () => number {
   };
 }
 
-export const useGameStore = create<GameStore>((set, get) => ({
+export const useGameStore = create<GameStore>()(
+  persist(
+    (set, get) => ({
   rules: bootRules,
   game: createInitialGame(bootRules, seededRng(1)),
   winningScore: 300,
@@ -143,7 +159,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   chat: openingChat(),
   lastAiTrace: "",
   aiLoading: false,
-  opponentSpeed: 1,
+  opponentSpeed: 2,
+  tableActive: false,
+  openingPlayAnnounced: false,
+  hasHydrated: false,
 
   setWinningScore: (score) => {
     const bounded = Math.max(200, Math.min(500, score));
@@ -174,6 +193,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       dialogue: {},
       chat: openingChat(),
       aiLoading: false,
+      tableActive: true,
+      openingPlayAnnounced: false,
       roundReview: {
         open: false,
         awaitingReview: false,
@@ -193,6 +214,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       dialogue: { ...MID_GAME_DIALOGUE },
       chat: openingChat(),
       aiLoading: false,
+      tableActive: true,
+      openingPlayAnnounced: false,
       roundReview: {
         open: false,
         awaitingReview: false,
@@ -212,6 +235,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       dialogue: {},
       chat: openingChat(),
       aiLoading: false,
+      tableActive: true,
+      openingPlayAnnounced: false,
       roundReview: {
         open: false,
         awaitingReview: false,
@@ -230,6 +255,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       dialogue: {},
       chat: openingChat(),
       aiLoading: false,
+      tableActive: true,
+      openingPlayAnnounced: false,
       roundReview: {
         open: false,
         awaitingReview: false,
@@ -256,6 +283,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       game: nextGame,
       history: [],
       dialogue: {},
+      openingPlayAnnounced: false,
       roundReview: {
         ...roundReview,
         open: false,
@@ -274,6 +302,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     })),
 
+  leaveTable: () => {
+    bumpTableEpoch();
+    set({ tableActive: false, aiLoading: false });
+  },
+
+  markHydrated: () => set({ hasHydrated: true }),
+
+  resumeCachedTable: () => {
+    const { tableActive, game, roundReview, aiLoading } = get();
+    if (!tableActive || aiLoading) return;
+    if (roundReview.open || roundReview.awaitingReview || game.roundComplete) return;
+    if (game.round.currentPlayer !== HUMAN_SEAT) void get().runAiTurn();
+  },
+
   appendHistory: (entry) =>
     set((state) => ({ history: [...state.history, entry].slice(-12) })),
 
@@ -289,6 +331,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
     const roundEnded = Boolean(next.roundComplete);
+    const openingMeld =
+      Boolean(game.round.openingPlay) &&
+      game.round.phase === "draw" &&
+      (action.type === "LAY_MELDS" || action.type === "LAY_OFF");
     set({
       game: next,
       roundReview: roundEnded ? finishRoundReview(next, get().winningScore) : get().roundReview,
@@ -297,6 +343,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       seat: HUMAN_SEAT,
       summary: summarizeAction(action),
     });
+    if (openingMeld) void announceOpeningPlay(get, set);
     if (roundEnded) {
       announceGameWinner(get, set);
       return;
@@ -440,6 +487,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
               seat,
               pickPersonaDialogue(persona, DialogueAction.OneCard, DialogueAudience.ToAll),
             );
+            await pauseForSpeed(get().opponentSpeed, 900, 1400);
+            if (tableEpoch !== epoch) break;
           }
           if (roundEnded) {
             announceGameWinner(get, set);
@@ -488,7 +537,37 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
   },
-}));
+    }),
+    {
+      name: GAME_CACHE_KEY,
+      version: GAME_CACHE_VERSION,
+      storage: createJSONStorage(() => localStorage),
+      skipHydration: true,
+      partialize: (state): CachedGameState => ({
+        rules: state.rules,
+        game: state.game,
+        winningScore: state.winningScore,
+        roundReview: state.roundReview,
+        personas: state.personas,
+        history: state.history,
+        dialogue: state.dialogue,
+        chat: state.chat,
+        opponentSpeed: state.opponentSpeed,
+        tableActive: state.tableActive,
+        openingPlayAnnounced: state.openingPlayAnnounced,
+      }),
+      merge: (persisted, current) => {
+        if (!isCachedGameState(persisted)) return current;
+        return {
+          ...current,
+          ...persisted,
+          aiLoading: false,
+          lastAiTrace: current.lastAiTrace,
+        };
+      },
+    },
+  ),
+);
 
 function finishRoundReview(next: GameState, winningScore: number) {
   const winnerSeat = next.scores.findIndex((score) => score >= winningScore);
@@ -516,6 +595,28 @@ function pushSeatChat(
     dialogue: { ...get().dialogue, [seat]: text },
     chat: [...get().chat, { seat, text }].slice(-40),
   });
+}
+
+async function announceOpeningPlay(
+  get: () => GameStore,
+  set: (partial: Partial<GameStore> | ((state: GameStore) => Partial<GameStore>)) => void,
+) {
+  if (get().openingPlayAnnounced) return;
+  const epoch = tableEpoch;
+  set({ openingPlayAnnounced: true });
+  const exchange = pickExchange(DialogueAction.OpeningPlay);
+  const shirleyLine =
+    exchangeLineFor(exchange, DialogueSpeaker.Shirley) ??
+    pickDialogue(DialogueSpeaker.Shirley, DialogueAction.OpeningPlay, DialogueAudience.ToMe);
+  const jimLine =
+    exchangeLineFor(exchange, DialogueSpeaker.Jim) ??
+    pickDialogue(DialogueSpeaker.Jim, DialogueAction.OpeningPlay, DialogueAudience.ToMe);
+  await pauseForSpeed(get().opponentSpeed, 350, 700);
+  if (tableEpoch !== epoch) return;
+  pushSeatChat(get, set, SHIRLEY_SEAT, shirleyLine);
+  await pauseForSpeed(get().opponentSpeed, 900, 1400);
+  if (tableEpoch !== epoch) return;
+  pushSeatChat(get, set, JIM_SEAT, jimLine);
 }
 
 function announceGameWinner(
