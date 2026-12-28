@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultGrandparentsRules, validateMeldGroup } from "@rummy/rummy-rules";
-import { buildSeatRoundReview, splitMathTotal } from "./round-review";
+import { buildSeatRoundReview, matchWinnerSeat, splitMathTotal } from "./round-review";
 
 describe("round review breakdown", () => {
   const rules = defaultGrandparentsRules();
@@ -52,5 +52,16 @@ describe("round review breakdown", () => {
     expect(review.playsLine).toBe("3 Qs · held AH 9C");
     expect(review.mathLine).toBe("3x10 - 15 - 5 = 10");
     expect(review.total).toBe(10);
+  });
+});
+
+describe("matchWinnerSeat", () => {
+  it("keeps playing until someone reaches the winning total", () => {
+    expect(matchWinnerSeat([120, 180, 90], 300)).toBeUndefined();
+  });
+
+  it("awards the game to the highest total when several players cross the target", () => {
+    expect(matchWinnerSeat([310, 340, 280], 300)).toBe(1);
+    expect(matchWinnerSeat([305, 290, 330], 300)).toBe(2);
   });
 });

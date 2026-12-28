@@ -24,10 +24,27 @@ function rowWidth(widths: number[], gap: number): number {
   return widths.reduce((sum, width) => sum + width, 0) + gap * (widths.length - 1);
 }
 
+/** Sets keep enough of each card visible to read the suit. */
+export const SET_MELD_STEP = 0.52;
+/** Runs show only the top-left rank and suit of each covered card. */
+export const RUN_MELD_STEP = 0.38;
+
+export function isRankSet(keys: string[]): boolean {
+  if (keys.length === 0) return false;
+  const rank = keys[0]!.slice(0, -1);
+  return keys.every((key) => key.slice(0, -1) === rank);
+}
+
+export function meldOverlapRatio(keys: string[]): number {
+  return isRankSet(keys) ? SET_MELD_STEP : RUN_MELD_STEP;
+}
+
 /** Width of one overlapping meld row, tightened to `maxWidth` when needed. */
-export function meldRowWidth(cardCount: number, cardWidth: number, maxWidth: number): number {
+export function meldRowWidth(keys: string[], cardWidth: number, maxWidth: number): number {
+  const cardCount = keys.length;
   if (cardCount <= 1) return cardWidth;
-  const step = Math.min(cardWidth * 0.82, (maxWidth - cardWidth) / (cardCount - 1));
+  const preferred = cardWidth * meldOverlapRatio(keys);
+  const step = Math.min(preferred, Math.max(0, (maxWidth - cardWidth) / (cardCount - 1)));
   return cardWidth + step * (cardCount - 1);
 }
 

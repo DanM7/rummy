@@ -76,7 +76,7 @@ function consecutiveChains(values: number[]): number[][] {
   return chains;
 }
 
-/** Maximal same-suit consecutive groups of 2+ cards. Ace is high, so Q-K-A stays a run. */
+/** Maximal same-suit consecutive groups of 2+ cards. Ace sits under a 2, otherwise high beside a King. */
 function findSuitRuns(suitKeys: string[]): RunGroup[] {
   const byValue = new Map<number, string>();
   let aceKey: string | undefined;
@@ -88,14 +88,17 @@ function findSuitRuns(suitKeys: string[]): RunGroup[] {
 
   const chains = consecutiveChains([...byValue.keys()].filter((v) => v > 0));
   if (aceKey) {
+    const lowChain = chains.find((chain) => chain[0] === 2);
     const highChain = chains.find((chain) => chain[chain.length - 1] === 13);
-    if (highChain) highChain.push(14);
+    const useLow = Boolean(lowChain) && (!highChain || lowChain!.length >= highChain.length);
+    if (useLow && lowChain) lowChain.unshift(1);
+    else if (highChain) highChain.push(14);
   }
 
   const runs: RunGroup[] = [];
   for (const chain of chains) {
     if (chain.length < 2) continue;
-    const keys = chain.map((value) => (value === 14 ? aceKey! : byValue.get(value)!));
+    const keys = chain.map((value) => (value === 1 || value === 14 ? aceKey! : byValue.get(value)!));
     runs.push({ keys });
   }
   return runs;
@@ -103,6 +106,7 @@ function findSuitRuns(suitKeys: string[]): RunGroup[] {
 
 function runAnchorRank(group: RunGroup): number {
   const first = parseCardKey(group.keys[0]);
+  if (first.rank === "A" && group.keys.some((key) => parseCardKey(key).rank === "2")) return -1;
   return RANK_ORDER_ACE_HIGH[first.rank] ?? -1;
 }
 

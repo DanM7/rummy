@@ -9,8 +9,8 @@ import {
 export type SourceBox = readonly [x0: number, y0: number, x1: number, y1: number];
 
 export const SCREEN_PAD = 8;
-export const SEAT_MELD_CARD = 51;
-export const TABLE_MELD_CARD = 53;
+export const SEAT_MELD_CARD = 61;
+export const TABLE_MELD_CARD = 64;
 export const HAND_CARD_WIDTH = 100;
 export const HAND_CARD_HEIGHT = HAND_CARD_WIDTH * 1.4;
 export const HAND_SELECT_LIFT = 34;
@@ -42,7 +42,7 @@ export function layoutSeatMelds(
   let cardWidth = SEAT_MELD_CARD;
   const layout = (width: number) =>
     packSeatMeldColumns(
-      melds.map((keys) => ({ keys, width: meldRowWidth(keys.length, width, sourceWidth) })),
+      melds.map((keys) => ({ keys, width: meldRowWidth(keys, width, sourceWidth) })),
       width * 1.4,
       grow,
     );
@@ -72,17 +72,23 @@ export function layoutPlayerMelds(
   let cardWidth = TABLE_MELD_CARD;
   const layout = (width: number) =>
     placePlayerMeldGroups(
-      melds.map((keys) => ({ keys, width: meldRowWidth(keys.length, width, areaWidth) })),
+      melds.map((keys) => ({ keys, width: meldRowWidth(keys, width, areaWidth) })),
       areaWidth,
       areaHeight,
       width * 1.4,
     );
   let placed = layout(cardWidth);
   const usedRows = () => new Set(placed.map((group) => group.y)).size;
-  while (
-    (usedRows() > 2 || placed.some((group) => group.x < 0 || group.x + group.width > areaWidth)) &&
-    cardWidth > 28
-  ) {
+  const overflows = () => {
+    const rows = usedRows();
+    const cardHeight = cardWidth * 1.4;
+    return (
+      rows > 2 ||
+      rows * cardHeight > areaHeight ||
+      placed.some((group) => group.x < 0 || group.x + group.width > areaWidth)
+    );
+  };
+  while (overflows() && cardWidth > 28) {
     cardWidth -= 2;
     placed = layout(cardWidth);
   }

@@ -5,8 +5,6 @@ import type {
   VisibleGameSnapshot,
 } from "@rummy/shared-types";
 import type { RulesConfig } from "@rummy/rummy-rules";
-import OpenAI from "openai";
-import { generateDecisionWithOpenAI } from "./openai-runner.js";
 import { enforceDrawDecision, enforceSafePlayDecision, heuristicDecision } from "./heuristic.js";
 
 export async function generateAiDecision(params: {
@@ -18,19 +16,11 @@ export async function generateAiDecision(params: {
   history: AiTurnHistoryEntry[];
   phaseContext: "draw" | "play";
 }): Promise<AiDecisionPayload> {
-  const model = params.model ?? "gpt-4o-mini";
+  void params.apiKey;
+  void params.model;
 
-  const decided = !params.apiKey
-    ? heuristicDecision(params)
-    : ((await generateDecisionWithOpenAI({
-        client: new OpenAI({ apiKey: params.apiKey }),
-        model,
-        persona: params.persona,
-        rules: params.rules,
-        snapshot: params.snapshot,
-        history: params.history,
-        phaseContext: params.phaseContext,
-      })) ?? heuristicDecision(params));
+  /** OpenAI turn calls are disabled; opponents use the local heuristic and static dialogue. */
+  const decided = heuristicDecision(params);
 
   if (params.phaseContext === "draw") {
     return enforceDrawDecision(decided, params);

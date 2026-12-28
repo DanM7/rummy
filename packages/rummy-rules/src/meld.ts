@@ -164,9 +164,38 @@ const SUIT_SORT_ORDER: Record<Card["suit"], number> = {
  * Ace low/high semantics as validation), clubs→spades for sets. Unknown / invalid
  * groups fall back to lexicographic key order.
  */
+function fallbackRunRank(key: string, keys: string[], rules: RulesConfig): number {
+  const card = deserializeCard(key);
+  if (card.rank !== "A") {
+    const value = baseSequenceRank(card.rank, rules);
+    return value ?? 99;
+  }
+  const hasTwo = keys.some((other) => deserializeCard(other).rank === "2");
+  const hasKing = keys.some((other) => deserializeCard(other).rank === "K");
+  if (hasTwo && !hasKing) return rules.scoring.ace.lowRunSequenceRank;
+  if (hasKing && !hasTwo) return rules.scoring.ace.highRunSequenceRank;
+  return rules.scoring.ace.lowRunSequenceRank;
+}
+
 export function orderMeldKeysForDisplay(keys: string[], rules: RulesConfig): string[] {
   const meld = validateMeldGroup(keys, rules);
   if (!meld) {
+    const cards = keys.map(deserializeCard);
+    const sameSuit = cards.length > 0 && cards.every((card) => card.suit === cards[0]?.suit);
+    const sameRank = cards.length > 0 && cards.every((card) => card.rank === cards[0]?.rank);
+    if (sameSuit && !sameRank) {
+      return [...keys].sort((a, b) => fallbackRunRank(a, keys, rules) - fallbackRunRank(b, keys, rules));
+    }
+    if (sameRank) {
+      return [...keys].sort((a, b) => {
+        const ca = deserializeCard(a);
+        const cb = deserializeCard(b);
+        const sa = SUIT_SORT_ORDER[ca.suit] ?? 99;
+        const sb = SUIT_SORT_ORDER[cb.suit] ?? 99;
+        if (sa !== sb) return sa - sb;
+        return a.localeCompare(b);
+      });
+    }
     return [...keys].sort((a, b) => a.localeCompare(b));
   }
   if (meld.kind === "set") {

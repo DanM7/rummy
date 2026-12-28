@@ -108,6 +108,17 @@ describe("findHintPlays", () => {
     expect(result.plays[0]?.handKeys).toEqual(["QC"]);
   });
 
+  it("finds a two-card lay-off onto a table run", () => {
+    const result = findHintPlays({
+      hand: ["2H", "3H", "9C"],
+      discard: [],
+      melds: { 1: [["4H", "5H", "6H"]] },
+      rules,
+      phase: "play",
+    });
+    expect(result.plays[0]?.handKeys.sort()).toEqual(["2H", "3H"]);
+  });
+
   it("does not treat buried discard cards as takeable when deep pickup is off", () => {
     const shallow = {
       ...rules,

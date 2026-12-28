@@ -31,12 +31,8 @@ export function dealRound(rules: RulesConfig, rng: () => number = Math.random): 
   for (let i = 0; i < totalDeal; i++) {
     hands[i % seatCount].push(serializeCard(deck[idx++]));
   }
-  /** The discard pile starts empty; the first discard of the hand opens it. */
-  const openingDiscardCount = 0;
-  const discard: string[] = [];
-  for (let i = 0; i < openingDiscardCount; i++) {
-    discard.push(serializeCard(deck[idx++]));
-  }
+  /** Flip one card to open the discard pile after the deal. */
+  const discard: string[] = [serializeCard(deck[idx++])];
   const stock = deck.slice(idx).map(serializeCard);
   return {
     hands,
@@ -116,13 +112,48 @@ function canMeldIncludingKey(
   return false;
 }
 
+function canLayOffIncludingKey(
+  hand: string[],
+  key: string,
+  melds: Record<number, string[][]>,
+  rules: RulesConfig,
+): boolean {
+  if (!hand.includes(key)) return false;
+  if (findLayOffTarget(melds, [key], rules)) return true;
+  const others = hand.filter((k) => k !== key);
+  for (let extra = 1; extra <= others.length; extra++) {
+    for (const rest of combinationsOf(others, extra)) {
+      if (findLayOffTarget(melds, [key, ...rest], rules)) return true;
+    }
+  }
+  return false;
+}
+
 function canPlayKey(
   hand: string[],
   key: string,
   melds: Record<number, string[][]>,
   rules: RulesConfig,
 ): boolean {
-  return canMeldIncludingKey(hand, key, rules) || findLayOffTarget(melds, [key], rules) !== null;
+  return canMeldIncludingKey(hand, key, rules) || canLayOffIncludingKey(hand, key, melds, rules);
+}
+
+/** True when this discard depth may be taken: the card that must be played has a legal play. */
+export function canTakeDiscardDepth(
+  hand: string[],
+  discard: string[],
+  depth: number,
+  melds: Record<number, string[][]>,
+  rules: RulesConfig,
+): boolean {
+  if (discard.length === 0) return false;
+  const maxDepth = rules.turn.discardDeepPickupContract ? discard.length : 1;
+  const take = Math.min(Math.max(1, Math.floor(depth)), maxDepth);
+  if (take > discard.length) return false;
+  const taken = discard.slice(-take);
+  const required = taken[0];
+  if (!required) return false;
+  return canPlayKey([...hand, ...taken], required, melds, rules);
 }
 
 function cloneHands(hands: string[][]): string[][] {
@@ -258,8 +289,12 @@ export function reduceGame(state: GameState, action: PlayerAction): GameState {
       const topTaken = taken[taken.length - 1];
       /** Taking only the top card is an ordinary pickup. The meld contract starts when you dig deeper. */
       const deepPickup = rules.turn.discardDeepPickupContract && depth > 1;
-      if (deepPickup && !canPlayKey(nextHand, deepestTaken, round.melds, rules)) {
-        return illegal("must be able to meld deepest discard pickup");
+      if (!canPlayKey(nextHand, deepestTaken, round.melds, rules)) {
+        return illegal(
+          deepPickup
+            ? "must be able to meld deepest discard pickup"
+            : "must be able to play the top discard",
+        );
       }
       return {
         ...state,

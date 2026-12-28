@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import { GameShell } from "@/components/GameShell";
 import { PlayerPicker, ScenePicker, TitleScreen } from "@/components/TitleScreen";
 import { useGameStore } from "@/store/game-store";
+import { loadDialogueCatalog } from "@/lib/dialogue-catalog";
 
 const DEFAULT_PLAYER_NAME = "Danny";
 
 export default function HomePage() {
   const [screen, setScreen] = useState<"home" | "scenes" | "players" | "about" | "rules" | "game">("home");
   const [playerName, setPlayerName] = useState(DEFAULT_PLAYER_NAME);
+  const [dialogueReady, setDialogueReady] = useState(false);
   const startGame = useGameStore((s) => s.startGame);
   const leaveTable = useGameStore((s) => s.leaveTable);
   const hasHydrated = useGameStore((s) => s.hasHydrated);
@@ -26,6 +28,9 @@ export default function HomePage() {
     void Promise.resolve(useGameStore.persist.rehydrate()).then(() => {
       if (useGameStore.persist.hasHydrated()) finish();
     });
+    void loadDialogueCatalog().finally(() => {
+      if (!cancelled) setDialogueReady(true);
+    });
     return () => {
       cancelled = true;
       unsub();
@@ -37,7 +42,7 @@ export default function HomePage() {
     setScreen("game");
   };
 
-  if (!hasHydrated) {
+  if (!hasHydrated || !dialogueReady) {
     return <main className="min-h-screen" />;
   }
 
@@ -66,6 +71,8 @@ export default function HomePage() {
             <li>Play with Poppa Jim and Grandma Shirley as your table opponents.</li>
             <li>Make valid melds and watch the draw/play phase prompt before each move.</li>
             <li>On a freshly dealt hand, if you already have a meld, you may lay it down before the first draw.</li>
+            <li>After the deal, one card is flipped to start the discard pile.</li>
+            <li>You may take the top discard only if you can use it in a play.</li>
             <li>If you pick up more than the top card of the discard pile, you must play the deepest card that turn. If you do not, the cards you picked up go back on the pile and anything you played returns to your hand.</li>
             <li>Use turn narratives to review the story of each hand as it unfolds.</li>
           </ul>

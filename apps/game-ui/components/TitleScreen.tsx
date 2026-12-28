@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DialogueSpeaker, titleBanterSequence } from "@rummy/shared-types";
 import { Conversation } from "@/components/Conversation";
 import { PlayingCard } from "@/components/PlayingCard";
@@ -48,9 +48,6 @@ const RULES_BTN: SourceBox = [78, 620, 228, 700];
 const ABOUT_BTN: SourceBox = [528, 620, 678, 700];
 const TITLE_CHAT_LIMIT = 6;
 const TITLE_CHAT_MS = 3200;
-
-/** Full catalog banter, looped on the title screen. */
-const CHAT = titleBanterSequence();
 
 function titleSeat(speaker: DialogueSpeaker): number {
   return speaker === DialogueSpeaker.Shirley ? 1 : 2;
@@ -139,28 +136,29 @@ export function TitleScreen({
   onRules: () => void;
   onAbout: () => void;
 }) {
+  const chat = useMemo(() => titleBanterSequence(), []);
   const [step, setStep] = useState(0);
   const appendedStep = useRef(0);
   const [lines, setLines] = useState(() => {
-    const first = CHAT[0];
+    const first = chat[0];
     return first ? [{ seat: titleSeat(first.speaker), text: first.text }] : [];
   });
 
   useEffect(() => {
-    if (CHAT.length === 0) return;
+    if (chat.length === 0) return;
     const id = window.setInterval(() => {
       setStep((n) => n + 1);
     }, TITLE_CHAT_MS);
     return () => window.clearInterval(id);
-  }, []);
+  }, [chat.length]);
 
   useEffect(() => {
     if (step === 0 || appendedStep.current === step) return;
     appendedStep.current = step;
-    const line = CHAT[step % CHAT.length];
+    const line = chat[step % chat.length];
     if (!line) return;
     setLines((prev) => [...prev, { seat: titleSeat(line.speaker), text: line.text }].slice(-TITLE_CHAT_LIMIT));
-  }, [step]);
+  }, [chat, step]);
 
   return (
     <div

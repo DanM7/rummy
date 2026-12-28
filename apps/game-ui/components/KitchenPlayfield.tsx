@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { orderMeldKeysForDisplay, type RulesConfig } from "@rummy/rummy-rules";
+import { canTakeDiscardDepth, orderMeldKeysForDisplay, type RulesConfig } from "@rummy/rummy-rules";
 import { Conversation } from "@/components/Conversation";
 import { SceneBackdrop, SceneCharacter } from "@/components/SceneLayers";
 import { PlayingCard } from "@/components/PlayingCard";
@@ -52,17 +52,19 @@ type Props = {
 /** Opponent / round label: below DRAW/Discard, above the player's melds. */
 const TURN_MARK: SourceBox = [150, 728, 606, 772];
 const MENU_BTN: SourceBox = [8, 1282, 78, 1338];
-const VIEW_TABLE_BTN: SourceBox = [627, 618, 733, 676];
+/** Nudge DRAW / deck / discard left and VIEW TABLE right to open the table. */
+const DRAW_CLUSTER_NUDGE = 16;
+const VIEW_TABLE_BTN: SourceBox = [627 + DRAW_CLUSTER_NUDGE, 618, 733 + DRAW_CLUSTER_NUDGE, 676];
 const MELDS_SHIRLEY: SourceBox = [146, 430, 356, 616];
 const MELDS_JIM: SourceBox = [414, 430, 618, 616];
 /** DRAW / discard sit in the middle of the table as one centered cluster. */
 /** Same height as the player action buttons so the chrome margins match. */
-const DRAW_BTN: SourceBox = [23, 618, 129, 676];
-const DRAW_PILE: SourceBox = [139, 606, 201, 696];
+const DRAW_BTN: SourceBox = [23 - DRAW_CLUSTER_NUDGE, 618, 129 - DRAW_CLUSTER_NUDGE, 676];
+const DRAW_PILE: SourceBox = [139 - DRAW_CLUSTER_NUDGE, 606, 201 - DRAW_CLUSTER_NUDGE, 696];
 const DISCARD_CARD = 64;
 /** Same overlap ratio as table melds, until the fan reaches VIEW TABLE. */
 const DISCARD_SPREAD = DISCARD_CARD * 0.82;
-const DISCARD_PILE: SourceBox = [215, 592, VIEW_TABLE_BTN[0] - 6, 724];
+const DISCARD_PILE: SourceBox = [215 - DRAW_CLUSTER_NUDGE, 592, VIEW_TABLE_BTN[0] - 6, 724];
 const VIEW_TABLE_CARD = 93;
 /** Discard-pile picker cards: 50% larger than the table-view size. */
 const DISCARD_VIEW_CARD = Math.round(VIEW_TABLE_CARD * 1.5);
@@ -184,7 +186,7 @@ function MeldRow({
   style: CSSProperties;
 }) {
   const ordered = orderMeldKeysForDisplay(keys, rules);
-  const rowWidth = meldRowWidth(ordered.length, cardWidth, maxWidth);
+  const rowWidth = meldRowWidth(ordered, cardWidth, maxWidth);
   const step = ordered.length > 1 ? (rowWidth - cardWidth) / (ordered.length - 1) : 0;
   return (
     <div className="absolute" style={{ ...style, height: u(cardWidth * 1.4), width: u(cardWidth + step * (ordered.length - 1)) }}>
@@ -193,7 +195,7 @@ function MeldRow({
           key={key}
           cardKey={key}
           width={cardWidth}
-          style={{ position: "absolute", left: u(i * step), top: 0 }}
+          style={{ position: "absolute", left: u(i * step), top: 0, zIndex: i + 1 }}
         />
       ))}
     </div>
@@ -472,6 +474,7 @@ function DiscardTakeOverlay({
   canTake,
   deepDiscard,
   selectedDepth,
+  legalDepths,
   onSelectDepth,
   onTake,
   onClose,
@@ -480,6 +483,7 @@ function DiscardTakeOverlay({
   canTake: boolean;
   deepDiscard: boolean;
   selectedDepth: number;
+  legalDepths: Set<number>;
   onSelectDepth: (depth: number) => void;
   onTake: () => void;
   onClose: () => void;
@@ -522,7 +526,7 @@ function DiscardTakeOverlay({
         <div className="flex min-h-0 flex-wrap content-start overflow-y-auto" style={{ gap: u(16) }}>
           {discard.map((key, i) => {
             const depth = discard.length - i;
-            const pickable = canTake && (deepDiscard || i === discard.length - 1);
+            const pickable = canTake && legalDepths.has(depth) && (deepDiscard || i === discard.length - 1);
             return (
               <PlayingCard
                 key={`${key}-${i}`}
@@ -538,7 +542,7 @@ function DiscardTakeOverlay({
         <button
           type="button"
           className="kitchen-btn"
-          disabled={!canTake || selectedDepth < 1}
+          disabled={!canTake || selectedDepth < 1 || !legalDepths.has(selectedDepth)}
           onClick={onTake}
           style={{
             marginTop: u(24),
@@ -675,9 +679,11 @@ export function KitchenPlayfield({
         ? "You have to play the deepest card you picked up. Those cards and your plays were put back."
         : illegalLog.includes("deepest")
           ? "You can dig past the top card only if you can meld the deepest one."
-          : illegalLog.includes("cannot be played")
-          ? "Those cards can’t be played."
-          : "That move isn’t allowed right now.",
+          : illegalLog.includes("top discard")
+            ? "You can take the top discard only if you can play it."
+            : illegalLog.includes("cannot be played")
+              ? "Those cards can’t be played."
+              : "That move isn’t allowed right now.",
     );
     setIllegalFading(false);
     const fadeId = window.setTimeout(() => setIllegalFading(true), 1000);
@@ -720,7 +726,18 @@ export function KitchenPlayfield({
 
   const roundLocked = Boolean(game.roundComplete) || roundReview.open || roundReview.awaitingReview;
   const canDraw = !roundLocked && !aiLoading && isHumanTurn && round.phase === "draw" && round.stock.length > 0;
-  const canTake = !roundLocked && !aiLoading && isHumanTurn && round.phase === "draw" && discard.length > 0;
+  const drawPhaseReady = !roundLocked && !aiLoading && isHumanTurn && round.phase === "draw";
+  const legalDiscardDepths = new Set<number>();
+  if (drawPhaseReady) {
+    const maxDepth = rules.turn.discardDeepPickupContract ? discard.length : Math.min(1, discard.length);
+    for (let depth = 1; depth <= maxDepth; depth++) {
+      if (canTakeDiscardDepth(humanHand, discard, depth, round.melds, rules)) legalDiscardDepths.add(depth);
+    }
+  }
+  const canTake = drawPhaseReady && legalDiscardDepths.size > 0;
+  const selectedDiscardDepth = legalDiscardDepths.has(Math.min(discardTakeDepth, Math.max(1, discard.length)))
+    ? Math.min(discardTakeDepth, Math.max(1, discard.length))
+    : ([...legalDiscardDepths][0] ?? 1);
   const canOpenPlay =
     !roundLocked && !aiLoading && isHumanTurn && round.phase === "draw" && Boolean(round.openingPlay);
   const canTablePlay = (!roundLocked && !aiLoading && isHumanTurn && round.phase === "play") || canOpenPlay;
@@ -942,10 +959,11 @@ export function KitchenPlayfield({
               discard={discard}
               canTake={canTake}
               deepDiscard={rules.turn.discardDeepPickupContract}
-              selectedDepth={Math.min(discardTakeDepth, Math.max(1, discard.length))}
+              selectedDepth={selectedDiscardDepth}
+              legalDepths={legalDiscardDepths}
               onSelectDepth={setDiscardTakeDepth}
               onTake={() => {
-                onTakeDiscard(Math.min(discardTakeDepth, discard.length));
+                onTakeDiscard(selectedDiscardDepth);
                 setDiscardOpen(false);
               }}
               onClose={() => setDiscardOpen(false)}

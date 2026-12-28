@@ -40,6 +40,18 @@ describe("meldsOwnedBySeat", () => {
     expect(meldsOwnedBySeat(round, 0)).toEqual([]);
   });
 
+  it("orders a host run with the Ace under the 2 after a lay-off gap", () => {
+    const rules = defaultGrandparentsRules();
+    const round = roundWithLayOff();
+    round.melds[2] = [["2C", "4C", "AC", "3C", "5C", "6C", "7C"]];
+    round.meldOwners = {
+      0: [],
+      1: [[1, 1, 1, 0]],
+      2: [[2, 2, 2, 2, 1, 2, 2]],
+    };
+    expect(meldsOwnedBySeat(round, 2, rules)).toEqual([["AC", "2C", "3C", "4C", "6C", "7C"]]);
+  });
+
   it("keeps unrelated lay-offs as standalone groups", () => {
     const round = roundWithLayOff();
     round.melds = {

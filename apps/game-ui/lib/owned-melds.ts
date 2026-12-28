@@ -1,4 +1,10 @@
-import { validateMeldGroup, type RoundState, type RulesConfig } from "@rummy/rummy-rules";
+import {
+  defaultGrandparentsRules,
+  orderMeldKeysForDisplay,
+  validateMeldGroup,
+  type RoundState,
+  type RulesConfig,
+} from "@rummy/rummy-rules";
 
 function parseKey(cardKey: string): { rank: string; suit: string } {
   return { rank: cardKey.slice(0, -1), suit: cardKey.slice(-1) };
@@ -46,7 +52,12 @@ export function meldsOwnedBySeat(round: RoundState, seat: number, rules?: RulesC
     const owners = round.meldOwners?.[meldSeat];
     for (let i = 0; i < groups.length; i++) {
       const keys = groups[i] ?? [];
-      const mine = keys.filter((_, j) => (owners?.[i]?.[j] ?? meldSeat) === seat);
+      const displayRules = rules ?? defaultGrandparentsRules();
+      const ordered = orderMeldKeysForDisplay(keys, displayRules);
+      const mine = ordered.filter((key) => {
+        const ix = keys.indexOf(key);
+        return (owners?.[i]?.[ix] ?? meldSeat) === seat;
+      });
       if (mine.length === 0) continue;
       if (meldSeat === seat) {
         owned.push(mine);

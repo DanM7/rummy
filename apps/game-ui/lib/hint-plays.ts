@@ -1,6 +1,6 @@
 import { deserializeCard } from "@rummy/card-engine";
 import {
-  cardCanBePlayed,
+  canTakeDiscardDepth,
   findLayOffTarget,
   meldCardPoints,
   validateMeldGroup,
@@ -149,10 +149,32 @@ export function findMeldsInCards(keys: string[], rules: RulesConfig): string[][]
   return [...findSets(keys, rules), ...findRuns(keys, rules)];
 }
 
+function* combinationsOf<T>(items: T[], k: number): Generator<T[]> {
+  if (k === 0) {
+    yield [];
+    return;
+  }
+  if (items.length < k) return;
+  const [head, ...rest] = items;
+  for (const tail of combinationsOf(rest, k - 1)) {
+    yield [head, ...tail];
+  }
+  yield* combinationsOf(rest, k);
+}
+
 function findLayOffs(hand: string[], melds: Record<number, string[][]>, rules: RulesConfig): string[][] {
   const plays: string[][] = [];
-  for (const key of hand) {
-    if (findLayOffTarget(melds, [key], rules)) plays.push([key]);
+  const seen = new Set<string>();
+  const maxLen = Math.min(hand.length, 6);
+  for (let len = maxLen; len >= 1; len--) {
+    for (const group of combinationsOf(hand, len)) {
+      if (validateMeldGroup(group, rules)) continue;
+      if (!findLayOffTarget(melds, group, rules)) continue;
+      const id = uniqueKey(group);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      plays.push(group);
+    }
   }
   return plays;
 }
@@ -174,7 +196,7 @@ function discardPlays(query: HintQuery): HintPlay[] {
     const deepest = taken[0];
     if (!deepest) continue;
     const nextHand = [...hand, ...taken];
-    if (depth > 1 && !cardCanBePlayed(nextHand, deepest, melds, rules)) continue;
+    if (!canTakeDiscardDepth(hand, discard, depth, melds, rules)) continue;
 
     const takenSet = new Set(taken);
     const meldGroups = findMeldsInCards(nextHand, rules).filter((group) => playUsesAny(group, takenSet));
@@ -190,18 +212,18 @@ function discardPlays(query: HintQuery): HintPlay[] {
       });
     }
 
-    for (const key of taken) {
-      if (!findLayOffTarget(melds, [key], rules)) continue;
-      const id = `layoff:${key}`;
+    for (const group of findLayOffs(nextHand, melds, rules)) {
+      if (!playUsesAny(group, takenSet)) continue;
+      const id = `layoff:${uniqueKey(group)}`;
       if (seen.has(id)) continue;
       seen.add(id);
-      const target = findLayOffTarget(melds, [key], rules);
+      const target = findLayOffTarget(melds, group, rules);
       const points = target
-        ? meldCardPoints(key, target.meta, rules)
+        ? group.reduce((sum, key) => sum + meldCardPoints(key, target.meta, rules), 0)
         : 0;
       plays.push({
-        handKeys: [],
-        discardKeys: [key],
+        handKeys: group.filter((key) => hand.includes(key)),
+        discardKeys: group.filter((key) => takenSet.has(key)),
         points,
         source: "discard",
       });
@@ -227,7 +249,9 @@ function handPlays(query: HintQuery): HintPlay[] {
     plays.push({
       handKeys: group,
       discardKeys: [],
-      points: target ? meldCardPoints(group[0], target.meta, rules) : 0,
+      points: target
+        ? group.reduce((sum, key) => sum + meldCardPoints(key, target.meta, rules), 0)
+        : 0,
       source: "hand",
     });
   }

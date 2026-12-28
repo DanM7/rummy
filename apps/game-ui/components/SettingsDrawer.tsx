@@ -74,7 +74,8 @@ export function SettingsDrawer({ open, onClose, onLeaveTable, playerName = "Dann
             <p className="mt-2 text-sm text-blue-900">Your hand: {hand.length ? hand.join("  ") : "No cards yet."}</p>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-blue-900">
               <li>On a freshly dealt hand, you may lay a meld before the first draw.</li>
-              <li>Draw from the stock, or take the top discard.</li>
+              <li>After the deal, one card is flipped to start the discard pile.</li>
+              <li>Draw from the stock, or take the top discard if you can use it in a play.</li>
               <li>If you pick up more than the top discard, you must play the deepest card that turn. If you do not, those cards and anything you played go back.</li>
               <li>Melds are runs of three or more, or sets of three or four.</li>
             </ul>

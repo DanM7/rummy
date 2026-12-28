@@ -1,5 +1,5 @@
 import type { AiPersonaDefinition } from "./ai.js";
-import playerDialogue from "./player-dialogue.json" with { type: "json" };
+import bundledDialogue from "./player-dialogue.json" with { type: "json" };
 
 /** Table speakers whose lines live in `player-dialogue.json`. */
 export enum DialogueSpeaker {
@@ -25,6 +25,7 @@ export enum DialogueAction {
   Opening = "Opening",
   OpeningPlay = "OpeningPlay",
   Idle = "Idle",
+  BetweenRounds = "BetweenRounds",
   React = "React",
 }
 
@@ -70,7 +71,25 @@ export type PlayerDialogueCatalog = {
   titleIdleDefaults: Record<DialogueSpeaker, string>;
 };
 
-export const PLAYER_DIALOGUE = playerDialogue as PlayerDialogueCatalog;
+const BUNDLED_DIALOGUE = bundledDialogue as PlayerDialogueCatalog;
+
+/** Live catalog. Starts from the bundled fallback, then swaps to the static JSON. */
+export let PLAYER_DIALOGUE: PlayerDialogueCatalog = BUNDLED_DIALOGUE;
+
+export function isPlayerDialogueCatalog(value: unknown): value is PlayerDialogueCatalog {
+  if (!value || typeof value !== "object") return false;
+  const catalog = value as Partial<PlayerDialogueCatalog>;
+  return Boolean(catalog.shirley && catalog.jim && catalog.exchanges && catalog.titleIdleDefaults);
+}
+
+/** Replace the in-memory catalog after loading the static JSON file. */
+export function setPlayerDialogueCatalog(catalog: PlayerDialogueCatalog): void {
+  PLAYER_DIALOGUE = catalog;
+}
+
+export function bundledPlayerDialogue(): PlayerDialogueCatalog {
+  return BUNDLED_DIALOGUE;
+}
 
 const FALLBACK_LINE: Record<DialogueSpeaker, string> = {
   [DialogueSpeaker.Shirley]: "Alright then.",

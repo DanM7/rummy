@@ -23,7 +23,14 @@ describe("inferPlayAction", () => {
     expect(inferPlayAction(["2C"], { 1: [["QH", "QD", "QS"]] }, rules)).toBeNull();
   });
 
-  it("does not infer a multi-card lay off", () => {
+  it("lays off a two-card run extension onto a table meld", () => {
+    expect(inferPlayAction(["2H", "3H"], { 1: [["4H", "5H", "6H"]] }, rules)).toEqual({
+      type: "LAY_OFF",
+      cardKeys: ["2H", "3H"],
+    });
+  });
+
+  it("does not infer a multi-card lay off that does not fit", () => {
     expect(inferPlayAction(["QC", "KH"], { 1: [["QH", "QD", "QS"]] }, rules)).toBeNull();
   });
 });

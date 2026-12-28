@@ -36,10 +36,10 @@ import {
 } from "@/lib/table-talk";
 import {
   createMidGameDemo,
-  MID_GAME_DIALOGUE,
+  midGameDialogue,
   MID_GAME_PERSONAS,
 } from "@/lib/mid-game-demo";
-import { buildRoundReview, type SeatRoundReview } from "@/lib/round-review";
+import { buildRoundReview, matchWinnerSeat, type SeatRoundReview } from "@/lib/round-review";
 import {
   GAME_CACHE_KEY,
   GAME_CACHE_VERSION,
@@ -60,7 +60,7 @@ type GameStore = {
   winningScore: number;
   roundReview: {
     open: boolean;
-    /** Game is over; wait for REVIEW ROUND before opening the modal. */
+    /** Round is over; wait for REVIEW ROUND before opening the modal. */
     awaitingReview: boolean;
     scores: number[];
     winnerSeat?: number;
@@ -211,7 +211,7 @@ export const useGameStore = create<GameStore>()(
       game: createMidGameDemo(rules, Math.random),
       personas: MID_GAME_PERSONAS,
       history: [],
-      dialogue: { ...MID_GAME_DIALOGUE },
+      dialogue: { ...midGameDialogue() },
       chat: openingChat(),
       aiLoading: false,
       tableActive: true,
@@ -312,7 +312,11 @@ export const useGameStore = create<GameStore>()(
   resumeCachedTable: () => {
     const { tableActive, game, roundReview, aiLoading } = get();
     if (!tableActive || aiLoading) return;
-    if (roundReview.open || roundReview.awaitingReview || game.roundComplete) return;
+    if (roundReview.open) return;
+    if (roundReview.awaitingReview || game.roundComplete) {
+      void talkBetweenRounds(get, set);
+      return;
+    }
     if (game.round.currentPlayer !== HUMAN_SEAT) void get().runAiTurn();
   },
 
@@ -346,6 +350,7 @@ export const useGameStore = create<GameStore>()(
     if (openingMeld) void announceOpeningPlay(get, set);
     if (roundEnded) {
       announceGameWinner(get, set);
+      void talkBetweenRounds(get, set);
       return;
     }
     void get().runAiTurn();
@@ -376,22 +381,30 @@ export const useGameStore = create<GameStore>()(
         const snapshot = buildVisibleSnapshot(live, seat);
         const phaseContext = live.round.phase === "draw" ? "draw" : "play";
 
-        const decisionPromise = fetch("/api/ai-turn", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            persona,
-            rules: live.rules,
-            snapshot,
-            history: get().history,
-            phaseContext,
-          }),
-        });
+        const requestTurn = () =>
+          fetch("/api/ai-turn", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              persona,
+              rules: live.rules,
+              snapshot,
+              history: get().history,
+              phaseContext,
+            }),
+          });
+        const decisionPromise = requestTurn();
         await pauseForSpeed(get().opponentSpeed, 2200, 3400);
         if (!stillLive()) break;
 
-        const res = await decisionPromise;
+        let res = await decisionPromise;
         if (!stillLive()) break;
+        if (!res.ok) {
+          await pauseForSpeed(get().opponentSpeed, 400, 700);
+          if (!stillLive()) break;
+          res = await requestTurn();
+          if (!stillLive()) break;
+        }
 
         if (!res.ok) {
           const text = await res.text();
@@ -465,6 +478,7 @@ export const useGameStore = create<GameStore>()(
               summary: summarizeDecision(decision),
             });
             announceGameWinner(get, set);
+            void talkBetweenRounds(get, set);
             break;
           }
 
@@ -492,6 +506,7 @@ export const useGameStore = create<GameStore>()(
           }
           if (roundEnded) {
             announceGameWinner(get, set);
+            void talkBetweenRounds(get, set);
             break;
           }
           await pauseForSpeed(get().opponentSpeed, 800, 1300);
@@ -570,13 +585,12 @@ export const useGameStore = create<GameStore>()(
 );
 
 function finishRoundReview(next: GameState, winningScore: number) {
-  const winnerSeat = next.scores.findIndex((score) => score >= winningScore);
-  const gameWon = winnerSeat !== -1;
+  const winnerSeat = matchWinnerSeat(next.scores, winningScore);
   return {
-    open: !gameWon,
-    awaitingReview: gameWon,
+    open: false,
+    awaitingReview: true,
     scores: [...next.scores],
-    winnerSeat: gameWon ? winnerSeat : undefined,
+    winnerSeat,
     seats: buildRoundReview(next.round, next.rules, next.rules.players.seatCount),
   };
 }
@@ -617,6 +631,39 @@ async function announceOpeningPlay(
   await pauseForSpeed(get().opponentSpeed, 900, 1400);
   if (tableEpoch !== epoch) return;
   pushSeatChat(get, set, JIM_SEAT, jimLine);
+}
+
+async function talkBetweenRounds(
+  get: () => GameStore,
+  set: (partial: Partial<GameStore> | ((state: GameStore) => Partial<GameStore>)) => void,
+) {
+  const epoch = tableEpoch;
+  const stillWaiting = () =>
+    tableEpoch === epoch && get().roundReview.awaitingReview && !get().roundReview.open;
+
+  await pauseForSpeed(get().opponentSpeed, 700, 1100);
+  while (stillWaiting()) {
+    const exchange = pickExchange(DialogueAction.BetweenRounds);
+    if (exchange) {
+      for (const turn of exchange.turns) {
+        if (!stillWaiting()) return;
+        pushSeatChat(get, set, seatForSpeaker(turn.speaker), turn.text);
+        await pauseForSpeed(get().opponentSpeed, 1400, 2200);
+      }
+    } else {
+      const speaker = Math.random() < 0.5 ? DialogueSpeaker.Shirley : DialogueSpeaker.Jim;
+      const audience = speaker === DialogueSpeaker.Shirley ? DialogueAudience.ToJim : DialogueAudience.ToShirley;
+      pushSeatChat(
+        get,
+        set,
+        seatForSpeaker(speaker),
+        pickDialogue(speaker, DialogueAction.BetweenRounds, audience),
+      );
+      await pauseForSpeed(get().opponentSpeed, 1400, 2200);
+    }
+    if (!stillWaiting()) return;
+    await pauseForSpeed(get().opponentSpeed, 900, 1600);
+  }
 }
 
 function announceGameWinner(

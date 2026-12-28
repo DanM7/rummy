@@ -41,10 +41,10 @@ export interface TurnRulesConfig {
   allowDiscardImmediatelyAfterPickup: boolean;
   /**
    * When true: take 1..n cards from the top of the discard pile (depth in `TAKE_DISCARD`).
-   * Taking only the top card has no meld obligation. Taking two or more cards requires
-   * playing the deepest card that turn. If it is still unplayed at discard, the pickup
+   * The top card may be taken only when it can be used in a play. Taking two or more cards
+   * requires playing the deepest card that turn. If it is still unplayed at discard, the pickup
    * and any table plays from that turn are put back.
-   * When false: only the top discard may be taken and there is no meld obligation for that pickup.
+   * When false: only the top discard may be taken, and only when it can be used in a play.
    */
   discardDeepPickupContract: boolean;
 }

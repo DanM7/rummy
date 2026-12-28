@@ -35,11 +35,11 @@ describe("rules config", () => {
 });
 
 describe("deal round", () => {
-  it("deals seven cards to each seat and leaves the discard pile empty", () => {
+  it("deals seven cards to each seat and flips one card to start the discard pile", () => {
     const rules = defaultGrandparentsRules();
     const round = dealRound(rules, () => 0.42);
     expect(round.hands.every((hand) => hand.length === 7)).toBe(true);
-    expect(round.discard).toHaveLength(0);
+    expect(round.discard).toHaveLength(1);
     expect(round.stock.length + round.discard.length + round.hands.flat().length).toBe(52);
     expect(round.openingPlay).toBe(true);
   });
@@ -137,6 +137,11 @@ describe("meld validation", () => {
     expect(orderMeldKeysForDisplay(keys, rules)).toEqual(["QC", "KC", "AC"]);
   });
 
+  it("orderMeldKeysForDisplay puts a low Ace under the 2 even when the owned fragment has a gap", () => {
+    const keys = ["2C", "4C", "AC", "3C", "6C", "7C"];
+    expect(orderMeldKeysForDisplay(keys, rules)).toEqual(["AC", "2C", "3C", "4C", "6C", "7C"]);
+  });
+
   it("orderMeldKeysForDisplay sorts sets by suit", () => {
     const keys = ["AS", "AC", "AH"];
     expect(orderMeldKeysForDisplay(keys, rules)).toEqual(["AC", "AH", "AS"]);
@@ -160,7 +165,7 @@ describe("scoring", () => {
 });
 
 describe("discard deep pickup contract", () => {
-  it("allows taking the top discard even when that card cannot be melded", () => {
+  it("rejects taking the top discard when that card cannot be played", () => {
     const rules = defaultGrandparentsRules();
     const game: GameState = {
       rules,
@@ -181,8 +186,35 @@ describe("discard deep pickup contract", () => {
       log: [],
     };
     const g = reduceGame(game, { type: "TAKE_DISCARD", depth: 1 });
+    expect(g.round.phase).toBe("draw");
+    expect(g.round.hands[0]).toEqual(["2C", "5D", "7S", "9C"]);
+    expect(g.round.discard).toEqual(["AH"]);
+    expect(g.log.at(-1)).toContain("must be able to play the top discard");
+  });
+
+  it("allows taking the top discard when that card can be played", () => {
+    const rules = defaultGrandparentsRules();
+    const game: GameState = {
+      rules,
+      round: {
+        hands: [
+          ["AD", "AS", "7S", "9C"],
+          ["2D", "3D", "4D"],
+          ["5S", "6S", "7H"],
+        ],
+        stock: ["KD"],
+        discard: ["AH"],
+        melds: { 0: [], 1: [], 2: [] },
+        meldMetas: { 0: [], 1: [], 2: [] },
+        currentPlayer: 0,
+        phase: "draw",
+      },
+      scores: [0, 0, 0],
+      log: [],
+    };
+    const g = reduceGame(game, { type: "TAKE_DISCARD", depth: 1 });
     expect(g.round.phase).toBe("play");
-    expect(g.round.hands[0]).toEqual(["2C", "5D", "7S", "9C", "AH"]);
+    expect(g.round.hands[0]).toEqual(["AD", "AS", "7S", "9C", "AH"]);
     expect(g.round.discard).toEqual([]);
     expect(g.round.discardContractKey).toBeUndefined();
   });
@@ -268,7 +300,7 @@ describe("discard deep pickup contract", () => {
           ["5S", "6S", "7S"],
         ],
         stock: ["KD"],
-        discard: ["8H", "9H", "10H"],
+        discard: ["8H", "9H", "AC"],
         melds: { 0: [], 1: [], 2: [] },
         meldMetas: { 0: [], 1: [], 2: [] },
         currentPlayer: 0,
@@ -278,7 +310,7 @@ describe("discard deep pickup contract", () => {
       log: [],
     };
     const g = reduceGame(game, { type: "TAKE_DISCARD", depth: 3 });
-    expect(g.round.hands[0]).toEqual(["AH", "AD", "AS", "10H"]);
+    expect(g.round.hands[0]).toEqual(["AH", "AD", "AS", "AC"]);
     expect(g.round.discard).toEqual(["8H", "9H"]);
     expect(g.round.discardContractKey).toBeUndefined();
   });
@@ -303,6 +335,18 @@ describe("lay off", () => {
       },
     };
   }
+
+  it("lets a player lay 2H and 3H together onto an opponent 4-5-6H run", () => {
+    const game = playState({
+      hands: [["2H", "3H", "9C"], ["3D"], ["4S"]],
+      melds: { 0: [], 1: [["4H", "5H", "6H"]], 2: [] },
+      meldMetas: { 0: [], 1: [validateRun(["4H", "5H", "6H"], rules)!], 2: [] },
+    });
+    const next = reduceGame(game, { type: "LAY_OFF", cardKeys: ["2H", "3H"] });
+    expect(next.round.hands[0]).toEqual(["9C"]);
+    expect(next.round.melds[1]?.[0]).toEqual(["4H", "5H", "6H", "2H", "3H"]);
+    expect(next.log.at(-1)).toContain("laid off");
+  });
 
   it("lets a player lay a single 2H onto an opponent 3-4-5H run", () => {
     const game = playState({

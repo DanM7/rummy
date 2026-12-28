@@ -4,13 +4,16 @@ import {
   DialogueAudience,
   DialogueSpeaker,
   PLAYER_DIALOGUE,
+  bundledPlayerDialogue,
   dialogueLines,
   exchangesFor,
   pickDialogue,
   pickExchange,
+  setPlayerDialogueCatalog,
   titleBanterSequence,
   titleIdleSequence,
 } from "@rummy/shared-types";
+import { dialogueCatalogUrl, LIVE_DIALOGUE_URL } from "./dialogue-catalog";
 
 describe("player dialogue catalog", () => {
   it("groups every action under Shirley and Jim", () => {
@@ -78,5 +81,25 @@ describe("player dialogue catalog", () => {
       "jim",
     ]);
     expect(pickExchange(DialogueAction.Idle)?.turns).toHaveLength(2);
+    expect(exchangesFor(DialogueAction.BetweenRounds)[0]?.turns.map((turn) => turn.text)).toEqual([
+      "Did you brew another pot of coffee?",
+      "Already on. This table runs on coffee and stubbornness.",
+    ]);
+  });
+
+  it("reads local dialogue from the app and live dialogue from GitHub", () => {
+    expect(dialogueCatalogUrl("localhost")).toBe("/api/dialogue");
+    expect(dialogueCatalogUrl("rummy.example")).toBe(LIVE_DIALOGUE_URL);
+  });
+
+  it("uses a loaded catalog instead of the bundled fallback", () => {
+    const loaded = structuredClone(bundledPlayerDialogue());
+    loaded.shirley.YourTurn.toMe = ["Loaded line, Jay."];
+    loaded.exchanges.YourTurn = [];
+    setPlayerDialogueCatalog(loaded);
+    expect(pickDialogue(DialogueSpeaker.Shirley, DialogueAction.YourTurn, DialogueAudience.ToMe)).toBe(
+      "Loaded line, Jay.",
+    );
+    setPlayerDialogueCatalog(bundledPlayerDialogue());
   });
 });

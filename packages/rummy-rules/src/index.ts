@@ -37,6 +37,7 @@ export {
   dealRound,
   describeCard,
   cardCanBePlayed,
+  canTakeDiscardDepth,
   emptyMeldsRecord,
   emptyMetaRecord,
   emptyOwnersRecord,

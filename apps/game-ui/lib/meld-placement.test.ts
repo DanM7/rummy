@@ -1,9 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { centerOutSlotOrder, packSeatMeldColumns, placePlayerMeldGroups } from "./meld-placement";
+import {
+  RUN_MELD_STEP,
+  SET_MELD_STEP,
+  centerOutSlotOrder,
+  meldRowWidth,
+  packSeatMeldColumns,
+  placePlayerMeldGroups,
+} from "./meld-placement";
 
 describe("centerOutSlotOrder", () => {
   it("fills center, then left, then right", () => {
     expect(centerOutSlotOrder(5)).toEqual([0, -1, 1, -2, 2]);
+  });
+});
+
+describe("meldRowWidth", () => {
+  it("packs sets tightly enough to read suits", () => {
+    expect(meldRowWidth(["8C", "8D", "8H"], 50, 400)).toBe(50 + 2 * 50 * SET_MELD_STEP);
+  });
+
+  it("packs runs so only the corner index stays visible", () => {
+    expect(meldRowWidth(["4H", "5H", "6H", "7H"], 50, 400)).toBe(50 + 3 * 50 * RUN_MELD_STEP);
+    expect(meldRowWidth(["4H", "5H", "6H", "7H"], 50, 400)).toBeLessThan(
+      meldRowWidth(["8C", "8D", "8H", "8S"], 50, 400),
+    );
   });
 });
 

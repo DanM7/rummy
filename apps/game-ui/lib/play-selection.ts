@@ -1,7 +1,7 @@
 import { findLayOffTarget, validateMeldGroup, type RulesConfig } from "@rummy/rummy-rules";
 import type { PlayerAction } from "@rummy/rummy-rules";
 
-/** PLAY: meld a legal group, or lay off a single card with a valid table spot. */
+/** PLAY: meld a legal group, or lay off one or more cards onto a table meld. */
 export function inferPlayAction(
   keys: string[],
   melds: Record<number, string[][]>,
@@ -11,7 +11,7 @@ export function inferPlayAction(
   if (validateMeldGroup(keys, rules)) {
     return { type: "LAY_MELDS", groups: [keys] };
   }
-  if (keys.length === 1 && findLayOffTarget(melds, keys, rules)) {
+  if (findLayOffTarget(melds, keys, rules)) {
     return { type: "LAY_OFF", cardKeys: keys };
   }
   return null;

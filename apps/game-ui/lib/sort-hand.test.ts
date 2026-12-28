@@ -27,8 +27,9 @@ describe("organizeHandKeys", () => {
     ]);
   });
 
-  it("keeps Ace high, and holds Q-K-A together as a possible run", () => {
-    expect(organizeHandKeys(["AS", "2S", "3H"])).toEqual(["2S", "3H", "AS"]);
+  it("puts a low Ace under the 2, and holds Q-K-A together as a possible run", () => {
+    expect(organizeHandKeys(["AS", "2S", "3S"])).toEqual(["AS", "2S", "3S"]);
+    expect(organizeHandKeys(["AS", "2S", "3H"])).toEqual(["AS", "2S", "3H"]);
     expect(organizeHandKeys(["AH", "KH", "QH", "2S"])).toEqual(["2S", "QH", "KH", "AH"]);
   });
 

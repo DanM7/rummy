@@ -13,6 +13,7 @@
     "Opening",
     "OpeningPlay",
     "Idle",
+    "BetweenRounds",
     "React"
   ],
   "audiences": ["toMe", "toShirley", "toJim", "toAll"],
@@ -84,6 +85,14 @@
     "Idle": {
       "toMe": [],
       "toJim": [],
+      "toAll": []
+    },
+    "BetweenRounds": {
+      "toMe": [],
+      "toJim": [
+        "Did you brew another pot of coffee?",
+        "I should ask Timmy if he's heard about Notre Dame's new recruit."
+      ],
       "toAll": []
     },
     "React": {
@@ -166,6 +175,14 @@
     "Idle": {
       "toMe": ["Cards are out whenever you are."],
       "toShirley": [],
+      "toAll": []
+    },
+    "BetweenRounds": {
+      "toMe": [],
+      "toShirley": [
+        "There's still pie in the kitchen if anyone wants a slice.",
+        "I'll deal the next one. These old hands still know the shuffle."
+      ],
       "toAll": []
     },
     "React": {
@@ -330,6 +347,53 @@
             "speaker": "jim",
             "audience": "toShirley",
             "text": "And I meant it last Christmas too."
+          }
+        ]
+      }
+    ],
+    "BetweenRounds": [
+      {
+        "id": "between-coffee",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toJim",
+            "text": "Did you brew another pot of coffee?"
+          },
+          {
+            "speaker": "jim",
+            "audience": "toShirley",
+            "text": "Already on. This table runs on coffee and stubbornness."
+          }
+        ]
+      },
+      {
+        "id": "between-notre-dame",
+        "turns": [
+          {
+            "speaker": "shirley",
+            "audience": "toJim",
+            "text": "I should ask Timmy if he's heard about Notre Dame's new recruit."
+          },
+          {
+            "speaker": "jim",
+            "audience": "toShirley",
+            "text": "He'll know. That boy follows the Irish closer than the weather."
+          }
+        ]
+      },
+      {
+        "id": "between-stretch",
+        "turns": [
+          {
+            "speaker": "jim",
+            "audience": "toShirley",
+            "text": "My knees say that's enough sitting for one hand."
+          },
+          {
+            "speaker": "shirley",
+            "audience": "toJim",
+            "text": "Then stand up and fetch the sugar. The next deal can wait a minute."
           }
         ]
       }

@@ -18,8 +18,6 @@ export async function POST(request: Request) {
     };
 
     const decision = await generateAiDecision({
-      apiKey: process.env.OPENAI_API_KEY,
-      model: process.env.OPENAI_MODEL,
       persona: body.persona,
       rules: body.rules,
       snapshot: body.snapshot,

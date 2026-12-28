@@ -15,6 +15,21 @@ export type SeatRoundReview = {
   total: number;
 };
 
+/**
+ * The match ends once anyone reaches the winning total.
+ * If several players cross it in the same hand, the highest score wins.
+ */
+export function matchWinnerSeat(scores: number[], winningScore: number): number | undefined {
+  if (!scores.some((score) => score >= winningScore)) return undefined;
+  let winner = 0;
+  for (let seat = 1; seat < scores.length; seat++) {
+    if ((scores[seat] ?? Number.NEGATIVE_INFINITY) > (scores[winner] ?? Number.NEGATIVE_INFINITY)) {
+      winner = seat;
+    }
+  }
+  return winner;
+}
+
 function rankOf(cardKey: string): string {
   return deserializeCard(cardKey).rank;
 }

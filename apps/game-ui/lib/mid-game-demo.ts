@@ -27,16 +27,19 @@ import {
  * Seat 0 = Me, seat 1 = Shirley (left), seat 2 = Jim (right).
  * A few wireframe duplicates were adjusted so the deck stays legal.
  */
-const MID_GAME_TAUNT = pickExchange(DialogueAction.Taunt);
+export function midGameDialogue(): Record<number, string> {
+  const taunt = pickExchange(DialogueAction.Taunt);
+  return {
+    1:
+      exchangeLineFor(taunt, DialogueSpeaker.Shirley) ??
+      pickDialogue(DialogueSpeaker.Shirley, DialogueAction.Taunt, DialogueAudience.ToMe),
+    2:
+      exchangeLineFor(taunt, DialogueSpeaker.Jim) ??
+      pickDialogue(DialogueSpeaker.Jim, DialogueAction.Taunt, DialogueAudience.ToMe),
+  };
+}
 
-export const MID_GAME_DIALOGUE: Record<number, string> = {
-  1:
-    exchangeLineFor(MID_GAME_TAUNT, DialogueSpeaker.Shirley) ??
-    pickDialogue(DialogueSpeaker.Shirley, DialogueAction.Taunt, DialogueAudience.ToMe),
-  2:
-    exchangeLineFor(MID_GAME_TAUNT, DialogueSpeaker.Jim) ??
-    pickDialogue(DialogueSpeaker.Jim, DialogueAction.Taunt, DialogueAudience.ToMe),
-};
+export const MID_GAME_DIALOGUE: Record<number, string> = midGameDialogue();
 
 export const MID_GAME_PERSONAS: AiPersonaDefinition[] = [
   {

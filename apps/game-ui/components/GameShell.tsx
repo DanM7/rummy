@@ -27,6 +27,15 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
 
   useEffect(() => {
     resumeCachedTable();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") resumeCachedTable();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [resumeCachedTable]);
 
   const rules = game.rules;
@@ -142,8 +151,8 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
             {roundReview.winnerSeat !== undefined ? (
               <p className="mt-2 text-sm font-semibold text-red-600">
                 {roundReview.winnerSeat === 0
-                  ? `${playerName || "Danny"} reached the target and won the game.`
-                  : `${personas[roundReview.winnerSeat - 1]?.displayName ?? `Seat ${roundReview.winnerSeat}`} reached the target and won the game.`}
+                  ? `${playerName || "Danny"} finished with the highest total and won the game.`
+                  : `${personas[roundReview.winnerSeat - 1]?.displayName ?? `Seat ${roundReview.winnerSeat}`} finished with the highest total and won the game.`}
               </p>
             ) : (
               <p className="mt-2 text-sm text-blue-800">No one has reached the winning total yet.</p>
