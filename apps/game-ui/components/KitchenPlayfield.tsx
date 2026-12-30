@@ -17,7 +17,7 @@ import {
 import { findHintPlays, hintHighlights, type HintColor } from "@/lib/hint-plays";
 import { inferPlayAction } from "@/lib/play-selection";
 import { meldsOwnedBySeat } from "@/lib/owned-melds";
-import { sortHandKeys, type HandSortMode } from "@/lib/sort-hand";
+import { organizeHandKeys } from "@/lib/sort-hand";
 import { speechFadeMs } from "@/lib/table-talk";
 import { meldRowWidth, type SeatMeldGrow } from "@/lib/meld-placement";
 import {
@@ -37,20 +37,16 @@ import { useGameStore } from "@/store/game-store";
 type Props = {
   playerName?: string;
   selected: Set<string>;
-  handSortMode: HandSortMode;
   onToggle: (key: string) => void;
   onDrawStock: () => void;
   onTakeDiscard: (depth: number) => void;
   onPlay: () => void;
   onDiscard: () => void;
-  onOrganize: () => void;
   onOpenSettings: () => void;
   onReviewRound: () => void;
 };
 
 /* Element boxes, in pixels of the 756×1344 reference wireframe. */
-/** Opponent / round label: below DRAW/Discard, above the player's melds. */
-const TURN_MARK: SourceBox = [150, 728, 606, 772];
 const MENU_BTN: SourceBox = [8, 1282, 78, 1338];
 /** Nudge DRAW / deck / discard left and VIEW TABLE right to open the table. */
 const DRAW_CLUSTER_NUDGE = 16;
@@ -77,13 +73,14 @@ const ILLEGAL_MOVE: SourceBox = [90, 720, 666, 772];
 const HINT_PULSE_MS = 5500;
 
 /** Interactive hand fan — lowered toward Me so a selected card stays below the action buttons. */
-const HAND_TOP = 1048;
+const HAND_TOP = 1053;
+/** Drop the miniature cards in Me's fists with the playable hand. */
+const HELD_CARD_DROP = 5;
 /** Tiny face-up cards held by Me (source px relative to sprite box). */
 const HELD_CARD_WIDTH = 30;
 const ACTION_BTN_TOP = actionButtonTop(HAND_TOP);
 const PLAY_BTN: SourceBox = [82, ACTION_BTN_TOP, 262, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
-const DISCARD_BTN: SourceBox = [288, ACTION_BTN_TOP, 468, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
-const ORGANIZE_BTN: SourceBox = [494, ACTION_BTN_TOP, 674, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
+const DISCARD_BTN: SourceBox = [494, ACTION_BTN_TOP, 674, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
 const REVIEW_ROUND_BTN: SourceBox = [82, ACTION_BTN_TOP, 674, ACTION_BTN_TOP + ACTION_BTN_HEIGHT];
 /** Player melds use the extra table opened by lowering the action buttons. */
 const TABLE_MELDS: SourceBox = [
@@ -139,35 +136,6 @@ function KitchenButton({
     >
       {children}
     </button>
-  );
-}
-
-function TurnMark({ label, box }: { label: string; box: SourceBox }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 220;
-    canvas.height = 36;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.font = '900 22px "Arial Black", Impact, sans-serif';
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "rgba(255, 246, 223, 0.92)";
-    ctx.fillText(label, 110, 18);
-    setUrl(canvas.toDataURL());
-  }, [label]);
-  if (!url) return null;
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={url}
-      alt={label}
-      draggable={false}
-      className="pointer-events-none absolute select-none"
-      style={{ ...place(box), imageRendering: "pixelated", opacity: 0.42 }}
-    />
   );
 }
 
@@ -361,7 +329,7 @@ function MeHeldCards({
               style={{
                 position: "absolute",
                 left: u(gx - HELD_CARD_WIDTH / 2 + (i - mid) * 3),
-                top: u(gy - height),
+                top: u(gy - height + HELD_CARD_DROP),
                 zIndex: 30 + order,
                 transform: `rotate(${lean + (i - mid) * spread}deg)`,
                 transformOrigin: "50% 100%",
@@ -445,6 +413,7 @@ function DiscardFan({
       type="button"
       onClick={n > 0 ? onOpen : undefined}
       disabled={n === 0}
+      className="overflow-visible"
       style={place(pile)}
       aria-label={n ? `Discard pile, ${n} cards` : "Discard pile empty"}
     >
@@ -607,13 +576,11 @@ function ViewTableOverlay({
 export function KitchenPlayfield({
   playerName = "Danny",
   selected,
-  handSortMode,
   onToggle,
   onDrawStock,
   onTakeDiscard,
   onPlay,
   onDiscard,
-  onOrganize,
   onOpenSettings,
   onReviewRound,
 }: Props) {
@@ -642,7 +609,7 @@ export function KitchenPlayfield({
   const rules = game.rules;
   const isHumanTurn = round.currentPlayer === 0;
   const humanHand = round.hands[0] ?? [];
-  const hand = sortHandKeys(humanHand, handSortMode);
+  const hand = organizeHandKeys(humanHand);
   const humanHandFingerprint = humanHand.join("\u001f");
 
   useEffect(() => {
@@ -721,7 +688,6 @@ export function KitchenPlayfield({
   const drawBtn = shiftBoxY(DRAW_BTN, drawRowShift);
   const drawPile = shiftBoxY(DRAW_PILE, drawRowShift);
   const discardPile = shiftBoxY(DISCARD_PILE, drawRowShift);
-  const turnMark = shiftBoxY(TURN_MARK, drawRowShift);
   const illegalMove = shiftBoxY(ILLEGAL_MOVE, drawRowShift);
 
   const roundLocked = Boolean(game.roundComplete) || roundReview.open || roundReview.awaitingReview;
@@ -735,6 +701,8 @@ export function KitchenPlayfield({
     }
   }
   const canTake = drawPhaseReady && legalDiscardDepths.size > 0;
+  /** Pulse the pile on the player's draw turn, even when the top card cannot be taken. */
+  const discardReady = drawPhaseReady && discard.length > 0;
   const selectedDiscardDepth = legalDiscardDepths.has(Math.min(discardTakeDepth, Math.max(1, discard.length)))
     ? Math.min(discardTakeDepth, Math.max(1, discard.length))
     : ([...legalDiscardDepths][0] ?? 1);
@@ -788,18 +756,6 @@ export function KitchenPlayfield({
     }, HINT_PULSE_MS);
   };
 
-  const winnerName =
-    roundReview.winnerSeat === undefined
-      ? null
-      : roundReview.winnerSeat === 0
-        ? playerName
-        : seatName(roundReview.winnerSeat);
-  const turnLabel = roundLocked
-    ? winnerName
-      ? `${winnerName.toUpperCase()} WINS`
-      : "ROUND OVER"
-    : null;
-
   return (
     <div
       className="relative flex h-[100dvh] w-full items-center justify-center overflow-hidden"
@@ -814,7 +770,7 @@ export function KitchenPlayfield({
           height: `min(100dvh, calc(100vw * ${SOURCE_HEIGHT} / ${SOURCE_WIDTH}))`,
         }}
       >
-        <div className="absolute inset-0 overflow-hidden" style={{ ["--u" as string]: `calc(100cqw / ${SOURCE_WIDTH})` }}>
+        <div className="absolute inset-0 overflow-visible" style={{ ["--u" as string]: `calc(100cqw / ${SOURCE_WIDTH})` }}>
           <SceneBackdrop />
           <SceneCharacter who="shirley" name={shirleyName} />
           <SceneCharacter who="jim" name={jimName} />
@@ -859,7 +815,7 @@ export function KitchenPlayfield({
           <DiscardFan
             discard={discard}
             pile={discardPile}
-            pulse={canTake}
+            pulse={discardReady}
             hintColors={hintDiscard}
             hintPulseKey={hintPulseKey}
             onOpen={() => {
@@ -867,8 +823,6 @@ export function KitchenPlayfield({
               setDiscardOpen(true);
             }}
           />
-
-          {turnLabel ? <TurnMark label={turnLabel} box={turnMark} /> : null}
 
           <TableMelds melds={playerMelds} rules={rules} area={TABLE_MELDS} />
 
@@ -889,9 +843,6 @@ export function KitchenPlayfield({
                 hintPulseKey={hintPulseKey}
               >
                 DISCARD
-              </KitchenButton>
-              <KitchenButton box={ORGANIZE_BTN} onClick={onOrganize} disabled={hand.length === 0}>
-                ORGANIZE
               </KitchenButton>
             </>
           )}

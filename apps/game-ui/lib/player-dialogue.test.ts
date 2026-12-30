@@ -9,6 +9,7 @@ import {
   exchangesFor,
   pickDialogue,
   pickExchange,
+  pickJimPlayReaction,
   setPlayerDialogueCatalog,
   titleBanterSequence,
   titleIdleSequence,
@@ -39,6 +40,12 @@ describe("player dialogue catalog", () => {
     expect(dialogueLines(DialogueSpeaker.Jim, DialogueAction.Groan, DialogueAudience.ToShirley)).toContain(
       "Ohhhhh, Shirley...",
     );
+  });
+
+  it("lets Jim react to the player's lays from the React category", () => {
+    expect(pickJimPlayReaction("aces")).toBe("Ohhhh Danny, what a play.");
+    expect(pickJimPlayReaction("niceCards")).toBe("Those are some nice cards");
+    expect(pickJimPlayReaction("smallPlay")).toBe("There ya go, Danny.");
   });
 
   it("preserves the title-screen conversation order", () => {

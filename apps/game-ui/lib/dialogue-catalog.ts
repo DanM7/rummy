@@ -14,10 +14,16 @@ export function dialogueCatalogUrl(hostname = typeof window === "undefined" ? ""
 }
 
 async function readCatalog(url: string): Promise<PlayerDialogueCatalog | null> {
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) return null;
-  const json: unknown = await response.json();
-  return isPlayerDialogueCatalog(json) ? json : null;
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+    if (!response.ok) return null;
+    const json: unknown = await response.json();
+    return isPlayerDialogueCatalog(json) ? json : null;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
 }
 
 /** Load the static dialogue file, then fall back to the bundled catalog. */

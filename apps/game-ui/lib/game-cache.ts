@@ -12,6 +12,7 @@ export type CachedRoundReview = {
   scores: number[];
   winnerSeat?: number;
   seats: SeatRoundReview[];
+  roundScores?: number[][];
 };
 
 export type CachedGameState = {

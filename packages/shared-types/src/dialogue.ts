@@ -40,7 +40,14 @@ export enum DialogueAudience {
   ToAll = "toAll",
 }
 
-export type DialogueAudienceBuckets = Partial<Record<DialogueAudience, string[]>>;
+export type DialogueAudienceBuckets = Partial<Record<DialogueAudience, string[]>> & {
+  /** Jim's reaction when the player lays 3 or 4 aces. */
+  aces?: string[];
+  /** Jim's reaction when the player's lay is worth 30 or more points. */
+  niceCards?: string[];
+  /** Jim's reaction when the player's lay is worth under 30 points. */
+  smallPlay?: string[];
+};
 
 export type SpeakerDialogue = Record<DialogueAction, DialogueAudienceBuckets>;
 
@@ -175,6 +182,20 @@ export function pickDialogue(
     if (tableWide.length > 0) return pickRandom(tableWide, fallback);
   }
   return pickRandom(dialogueLines(speaker, action), fallback);
+}
+
+export type JimPlayReactionKind = "aces" | "niceCards" | "smallPlay";
+
+const JIM_PLAY_REACTION_FALLBACK: Record<JimPlayReactionKind, string> = {
+  aces: "Ohhhh Danny, what a play.",
+  niceCards: "Those are some nice cards",
+  smallPlay: "There ya go, Danny.",
+};
+
+/** Pick Jim's React line for the player's latest lay. */
+export function pickJimPlayReaction(kind: JimPlayReactionKind): string {
+  const lines = PLAYER_DIALOGUE.jim.React?.[kind] ?? [];
+  return pickRandom(lines, JIM_PLAY_REACTION_FALLBACK[kind]);
 }
 
 export function pickPersonaDialogue(

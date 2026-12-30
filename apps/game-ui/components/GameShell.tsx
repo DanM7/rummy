@@ -5,8 +5,7 @@ import { useGameStore } from "@/store/game-store";
 import { KitchenPlayfield } from "@/components/KitchenPlayfield";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { inferPlayAction } from "@/lib/play-selection";
-import { type HandSortMode } from "@/lib/sort-hand";
-import { splitMathTotal } from "@/lib/round-review";
+import { padColumnHeader, padRunningTab, roundScoreHistory, splitMathTotal } from "@/lib/round-review";
 
 type Props = {
   playerName?: string;
@@ -41,7 +40,6 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
   const rules = game.rules;
 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [handSortMode, setHandSortMode] = useState<HandSortMode>("none");
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const toggle = (key: string) => {
@@ -88,7 +86,6 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
 
   const drawStock = () => dispatchHuman({ type: "DRAW_STOCK" });
   const takeDiscard = (depth: number) => dispatchHuman({ type: "TAKE_DISCARD", depth });
-  const organizeHand = () => setHandSortMode("organize");
 
   return (
     <>
@@ -102,50 +99,77 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
       <KitchenPlayfield
         playerName={playerName || "Danny"}
         selected={selected}
-        handSortMode={handSortMode}
         onToggle={toggle}
         onDrawStock={drawStock}
         onTakeDiscard={takeDiscard}
         onPlay={playSelection}
         onDiscard={discardSelection}
-        onOrganize={organizeHand}
         onOpenSettings={() => setSettingsOpen(true)}
         onReviewRound={openRoundReview}
       />
 
       {roundReview.open && (
         <section className="fixed inset-0 z-[80] flex items-center justify-center bg-blue-950/50 p-4">
-          <div className="w-full max-w-2xl rounded-3xl border border-blue-200 bg-white p-6 shadow-2xl">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-5xl overflow-y-auto rounded-3xl border border-blue-200 bg-white p-6 shadow-2xl">
             <p className="text-xs uppercase tracking-[0.3em] text-blue-700">Round Review</p>
             <h2 className="mt-2 text-2xl font-semibold text-blue-900">Scores after this round</h2>
-            <div className="mt-4 grid gap-3 text-sm">
-              {[
-                { seat: 0, name: playerName || "Danny" },
-                ...opponentConfigs.map((opp) => ({
-                  seat: opp.seat,
-                  name: opp.persona?.displayName ?? `Seat ${opp.seat}`,
-                })),
-              ].map((row) => {
-                const breakdown = roundReview.seats.find((seat) => seat.seat === row.seat);
-                const math = splitMathTotal(breakdown?.mathLine ?? `0 = ${breakdown?.total ?? 0}`);
-                return (
-                  <div key={`review-${row.seat}`} className="rounded-xl bg-blue-50 px-4 py-3 text-blue-900">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-semibold">{row.name}</span>
-                      <span className="font-mono text-xs text-blue-700">
-                        total {roundReview.scores[row.seat] ?? 0}
-                      </span>
+            <div className="mt-4 grid grid-cols-[minmax(0,2fr)_minmax(8.5rem,1fr)] gap-4">
+              <div className="grid gap-3 text-sm">
+                {[
+                  { seat: 0, name: playerName || "Danny" },
+                  ...opponentConfigs.map((opp) => ({
+                    seat: opp.seat,
+                    name: opp.persona?.displayName ?? `Seat ${opp.seat}`,
+                  })),
+                ].map((row) => {
+                  const breakdown = roundReview.seats.find((seat) => seat.seat === row.seat);
+                  const math = splitMathTotal(breakdown?.mathLine ?? `0 = ${breakdown?.total ?? 0}`);
+                  return (
+                    <div key={`review-${row.seat}`} className="rounded-xl bg-blue-50 px-4 py-3 text-blue-900">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-semibold">{row.name}</span>
+                      </div>
+                      <p className="mt-1 font-mono text-[13px] leading-snug">
+                        {breakdown?.playsLine ?? "no plays"}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[13px] leading-snug">
+                        {math.expression}
+                        <span className="font-bold">{math.total}</span>
+                      </p>
                     </div>
-                    <p className="mt-1 font-mono text-[13px] leading-snug">
-                      {breakdown?.playsLine ?? "no plays"}
-                    </p>
-                    <p className="mt-0.5 font-mono text-[13px] leading-snug">
-                      {math.expression}
-                      <span className="font-bold">{math.total}</span>
-                    </p>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+              <aside className="round-review-pad flex min-h-full flex-col justify-start rounded-sm px-3 pb-4 pt-2">
+                <div
+                  className="round-review-pad-cols"
+                  style={{ gridTemplateColumns: `repeat(${1 + opponentConfigs.length}, minmax(0, 1fr))` }}
+                >
+                  {[
+                    { seat: 0, name: playerName || "Danny" },
+                    ...opponentConfigs.map((opp) => ({
+                      seat: opp.seat,
+                      name: opp.persona?.displayName ?? `Seat ${opp.seat}`,
+                    })),
+                  ].map((row) => {
+                    const history = roundScoreHistory(game.log, roundReview.seats, roundReview.scores);
+                    const tab = padRunningTab(history.map((round) => round[row.seat] ?? 0));
+                    return (
+                      <div key={`pad-${row.seat}`} className="round-review-pad-col">
+                        <p className="round-review-pad-head">{padColumnHeader(row.name)}</p>
+                        {tab.map((line, index) => (
+                          <p
+                            key={`${row.seat}-${index}`}
+                            className={`round-review-pad-num${line.ruled ? " round-review-pad-sum" : ""}`}
+                          >
+                            {line.text}
+                          </p>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </aside>
             </div>
             <p className="mt-4 text-sm text-blue-800">Winning total: {winningScore} points.</p>
             {roundReview.winnerSeat !== undefined ? (
@@ -154,9 +178,7 @@ export function GameShell({ playerName, onLeaveTable }: Props) {
                   ? `${playerName || "Danny"} finished with the highest total and won the game.`
                   : `${personas[roundReview.winnerSeat - 1]?.displayName ?? `Seat ${roundReview.winnerSeat}`} finished with the highest total and won the game.`}
               </p>
-            ) : (
-              <p className="mt-2 text-sm text-blue-800">No one has reached the winning total yet.</p>
-            )}
+            ) : null}
             <div className="mt-6 flex flex-wrap gap-3">
               {roundReview.winnerSeat === undefined ? (
                 <button

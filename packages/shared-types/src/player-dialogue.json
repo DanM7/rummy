@@ -186,9 +186,16 @@
       "toAll": []
     },
     "React": {
-      "toMe": [],
+      "toMe": [
+        "Ohhhh Danny, what a play.",
+        "Those are some nice cards",
+        "There ya go, Danny."
+      ],
       "toShirley": [],
-      "toAll": []
+      "toAll": [],
+      "aces": ["Ohhhh Danny, what a play."],
+      "niceCards": ["Those are some nice cards"],
+      "smallPlay": ["There ya go, Danny."]
     }
   },
   "exchanges": {

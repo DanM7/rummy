@@ -1,16 +1,15 @@
 import { CardSprite } from "@/components/CardSprite";
-import { sortHandKeys, type HandSortMode } from "@/lib/sort-hand";
+import { organizeHandKeys } from "@/lib/sort-hand";
 
 type Props = {
   keys: string[];
-  sortMode: HandSortMode;
   interactive: boolean;
   selected: Set<string>;
   onToggle: (key: string) => void;
 };
 
-export function PlayerHand({ keys, sortMode, interactive, selected, onToggle }: Props) {
-  const ordered = sortHandKeys(keys, sortMode);
+export function PlayerHand({ keys, interactive, selected, onToggle }: Props) {
+  const ordered = organizeHandKeys(keys);
 
   return (
     <div className="flex flex-wrap gap-2">

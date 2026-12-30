@@ -28,7 +28,9 @@ import { applyAiDiscard, applyAiDraw, applyAiTablePlays } from "@/lib/apply-ai-d
 import {
   isKiddoTurnLine,
   JIM_SEAT,
+  jimReactionForPlay,
   newlyLaidMeldPoints,
+  pauseForBetweenRounds,
   pauseForSpeed,
   pickJimGroan,
   SHIRLEY_SEAT,
@@ -49,6 +51,7 @@ import {
 
 const HUMAN_SEAT = 0;
 let tableEpoch = 0;
+let betweenRoundTalkEpoch: number | null = null;
 
 function bumpTableEpoch() {
   tableEpoch += 1;
@@ -65,6 +68,8 @@ type GameStore = {
     scores: number[];
     winnerSeat?: number;
     seats: SeatRoundReview[];
+    /** Each finished round's score by seat, oldest first. */
+    roundScores: number[][];
   };
   personas: AiPersonaDefinition[];
   history: AiTurnHistoryEntry[];
@@ -152,6 +157,7 @@ export const useGameStore = create<GameStore>()(
     awaitingReview: false,
     scores: [0, 0, 0],
     seats: [],
+    roundScores: [],
   },
   personas: KITCHEN_PERSONAS,
   history: [],
@@ -200,6 +206,7 @@ export const useGameStore = create<GameStore>()(
         awaitingReview: false,
         scores: [0, 0, 0],
         seats: [],
+        roundScores: [],
       },
     });
   },
@@ -221,6 +228,7 @@ export const useGameStore = create<GameStore>()(
         awaitingReview: false,
         scores: [35, 42, 58],
         seats: [],
+        roundScores: [],
       },
     });
   },
@@ -242,6 +250,7 @@ export const useGameStore = create<GameStore>()(
         awaitingReview: false,
         scores: [0, 0, 0],
         seats: [],
+        roundScores: [],
       },
     });
   },
@@ -262,6 +271,7 @@ export const useGameStore = create<GameStore>()(
         awaitingReview: false,
         scores: [0, 0, 0],
         seats: [],
+        roundScores: [],
       },
     });
   },
@@ -341,13 +351,18 @@ export const useGameStore = create<GameStore>()(
       (action.type === "LAY_MELDS" || action.type === "LAY_OFF");
     set({
       game: next,
-      roundReview: roundEnded ? finishRoundReview(next, get().winningScore) : get().roundReview,
+      roundReview: roundEnded
+        ? finishRoundReview(next, get().winningScore, get().roundReview.roundScores)
+        : get().roundReview,
     });
     get().appendHistory({
       seat: HUMAN_SEAT,
       summary: summarizeAction(action),
     });
     if (openingMeld) void announceOpeningPlay(get, set);
+    if (action.type === "LAY_MELDS" || action.type === "LAY_OFF") {
+      pushSeatChat(get, set, JIM_SEAT, jimReactionForPlay(game, next, HUMAN_SEAT));
+    }
     if (roundEnded) {
       announceGameWinner(get, set);
       void talkBetweenRounds(get, set);
@@ -471,7 +486,7 @@ export const useGameStore = create<GameStore>()(
           if (afterPlay.roundComplete) {
             set({
               game: afterPlay,
-              roundReview: finishRoundReview(afterPlay, get().winningScore),
+              roundReview: finishRoundReview(afterPlay, get().winningScore, get().roundReview.roundScores),
             });
             get().appendHistory({
               seat,
@@ -488,7 +503,9 @@ export const useGameStore = create<GameStore>()(
           const roundEnded = Boolean(applied.roundComplete);
           set({
             game: applied,
-            roundReview: roundEnded ? finishRoundReview(applied, get().winningScore) : get().roundReview,
+            roundReview: roundEnded
+              ? finishRoundReview(applied, get().winningScore, get().roundReview.roundScores)
+              : get().roundReview,
           });
           get().appendHistory({
             seat,
@@ -576,6 +593,10 @@ export const useGameStore = create<GameStore>()(
         return {
           ...current,
           ...persisted,
+          roundReview: {
+            ...persisted.roundReview,
+            roundScores: persisted.roundReview.roundScores ?? [],
+          },
           aiLoading: false,
           lastAiTrace: current.lastAiTrace,
         };
@@ -584,14 +605,17 @@ export const useGameStore = create<GameStore>()(
   ),
 );
 
-function finishRoundReview(next: GameState, winningScore: number) {
+function finishRoundReview(next: GameState, winningScore: number, previousRoundScores: number[][] = []) {
   const winnerSeat = matchWinnerSeat(next.scores, winningScore);
+  const seats = buildRoundReview(next.round, next.rules, next.rules.players.seatCount);
+  const thisRound = seats.map((seat) => seat.total);
   return {
     open: false,
     awaitingReview: true,
     scores: [...next.scores],
     winnerSeat,
-    seats: buildRoundReview(next.round, next.rules, next.rules.players.seatCount),
+    seats,
+    roundScores: [...(previousRoundScores ?? []), thisRound],
   };
 }
 
@@ -638,31 +662,37 @@ async function talkBetweenRounds(
   set: (partial: Partial<GameStore> | ((state: GameStore) => Partial<GameStore>)) => void,
 ) {
   const epoch = tableEpoch;
+  if (betweenRoundTalkEpoch === epoch) return;
+  betweenRoundTalkEpoch = epoch;
   const stillWaiting = () =>
     tableEpoch === epoch && get().roundReview.awaitingReview && !get().roundReview.open;
 
-  await pauseForSpeed(get().opponentSpeed, 700, 1100);
-  while (stillWaiting()) {
-    const exchange = pickExchange(DialogueAction.BetweenRounds);
-    if (exchange) {
-      for (const turn of exchange.turns) {
-        if (!stillWaiting()) return;
-        pushSeatChat(get, set, seatForSpeaker(turn.speaker), turn.text);
-        await pauseForSpeed(get().opponentSpeed, 1400, 2200);
+  try {
+    await pauseForBetweenRounds(get().opponentSpeed, 700, 1100);
+    while (stillWaiting()) {
+      const exchange = pickExchange(DialogueAction.BetweenRounds);
+      if (exchange) {
+        for (const turn of exchange.turns) {
+          if (!stillWaiting()) return;
+          pushSeatChat(get, set, seatForSpeaker(turn.speaker), turn.text);
+          await pauseForBetweenRounds(get().opponentSpeed, 1400, 2200);
+        }
+      } else {
+        const speaker = Math.random() < 0.5 ? DialogueSpeaker.Shirley : DialogueSpeaker.Jim;
+        const audience = speaker === DialogueSpeaker.Shirley ? DialogueAudience.ToJim : DialogueAudience.ToShirley;
+        pushSeatChat(
+          get,
+          set,
+          seatForSpeaker(speaker),
+          pickDialogue(speaker, DialogueAction.BetweenRounds, audience),
+        );
+        await pauseForBetweenRounds(get().opponentSpeed, 1400, 2200);
       }
-    } else {
-      const speaker = Math.random() < 0.5 ? DialogueSpeaker.Shirley : DialogueSpeaker.Jim;
-      const audience = speaker === DialogueSpeaker.Shirley ? DialogueAudience.ToJim : DialogueAudience.ToShirley;
-      pushSeatChat(
-        get,
-        set,
-        seatForSpeaker(speaker),
-        pickDialogue(speaker, DialogueAction.BetweenRounds, audience),
-      );
-      await pauseForSpeed(get().opponentSpeed, 1400, 2200);
+      if (!stillWaiting()) return;
+      await pauseForBetweenRounds(get().opponentSpeed, 900, 1600);
     }
-    if (!stillWaiting()) return;
-    await pauseForSpeed(get().opponentSpeed, 900, 1600);
+  } finally {
+    if (betweenRoundTalkEpoch === epoch) betweenRoundTalkEpoch = null;
   }
 }
 

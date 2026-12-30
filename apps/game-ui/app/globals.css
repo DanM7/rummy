@@ -22,6 +22,67 @@ body {
   }
 }
 
+/* Round review totals: pencil on a blank manila pad. */
+.round-review-pad {
+  background:
+    radial-gradient(ellipse at 18% 8%, rgba(255, 252, 240, 0.55), transparent 42%),
+    radial-gradient(ellipse at 82% 88%, rgba(168, 132, 72, 0.12), transparent 46%),
+    linear-gradient(180deg, #f3e2b8 0%, #e6cf9a 52%, #dcc48c 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(122, 90, 42, 0.22),
+    3px 4px 0 rgba(92, 64, 28, 0.16);
+  color: #4d4840;
+  font-family: var(--font-pencil), "Segoe Print", "Comic Sans MS", cursive;
+}
+
+.round-review-pad-cols {
+  display: grid;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.round-review-pad-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: rgba(62, 58, 52, 0.88);
+  text-shadow: 0.4px 0.3px 0 rgba(90, 86, 78, 0.28);
+}
+
+.round-review-pad-col:nth-child(1) {
+  transform: rotate(-0.6deg);
+}
+
+.round-review-pad-col:nth-child(2) {
+  transform: rotate(0.4deg);
+}
+
+.round-review-pad-col:nth-child(3) {
+  transform: rotate(-0.3deg);
+}
+
+.round-review-pad-head {
+  margin: 0 0 0.35rem;
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.round-review-pad-num {
+  margin: 0.12rem 0 0;
+  min-width: 2.4rem;
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 1;
+  text-align: right;
+}
+
+.round-review-pad-sum {
+  margin-top: 0.2rem;
+  padding-top: 0.12rem;
+  border-top: 1.5px solid rgba(62, 58, 52, 0.72);
+}
+
 /* Kitchen wireframe playfield */
 .kitchen-btn {
   z-index: 20;
@@ -117,10 +178,15 @@ body {
 }
 
 .draw-ready-pulse {
+  overflow: visible;
   animation: draw-ready-pulse 1.6s ease-in-out infinite;
 }
 
-/* Hint outlines are twice the 5px new-card green (and thicker than the 3px turn blue). */
+.kitchen-btn.draw-ready-pulse {
+  animation-name: draw-ready-pulse-btn;
+}
+
+/* Hint outlines are twice the 5px new-card green (and thicker than the 6px turn blue). */
 .hint-pulse {
   overflow: visible;
   animation: hint-pulse-fade 5.5s ease-in-out 1 forwards;
@@ -179,12 +245,32 @@ body {
 @keyframes draw-ready-pulse {
   0%,
   100% {
-    outline: calc(3 * var(--u, 1px)) solid rgba(59, 130, 246, 0);
+    outline: calc(6 * var(--u, 1px)) solid rgba(59, 130, 246, 0);
     outline-offset: calc(2 * var(--u, 1px));
   }
   50% {
-    outline: calc(3 * var(--u, 1px)) solid rgba(59, 130, 246, 0.85);
-    outline-offset: calc(3 * var(--u, 1px));
+    outline: calc(6 * var(--u, 1px)) solid rgba(59, 130, 246, 0.95);
+    outline-offset: calc(2 * var(--u, 1px));
+  }
+}
+
+@keyframes draw-ready-pulse-btn {
+  0%,
+  100% {
+    outline: calc(6 * var(--u, 1px)) solid rgba(59, 130, 246, 0);
+    outline-offset: calc(2 * var(--u, 1px));
+    box-shadow:
+      inset 0 -3px 0 rgba(0, 0, 0, 0.28),
+      0 3px 0 rgba(9, 38, 110, 0.55),
+      0 0 0 calc(6 * var(--u, 1px)) rgba(59, 130, 246, 0);
+  }
+  50% {
+    outline: calc(6 * var(--u, 1px)) solid rgba(59, 130, 246, 0.95);
+    outline-offset: calc(2 * var(--u, 1px));
+    box-shadow:
+      inset 0 -3px 0 rgba(0, 0, 0, 0.28),
+      0 3px 0 rgba(9, 38, 110, 0.55),
+      0 0 0 calc(6 * var(--u, 1px)) rgba(59, 130, 246, 0.95);
   }
 }
 

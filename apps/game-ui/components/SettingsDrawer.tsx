@@ -4,6 +4,7 @@ import { useGameStore } from "@/store/game-store";
 import { SceneArtSettings } from "@/components/SceneArtSettings";
 import { AiDebugContent } from "@/components/DebugPanel";
 import { TurnNarrativesContent } from "@/components/TurnHistory";
+import { organizeHandKeys } from "@/lib/sort-hand";
 
 type Props = {
   open: boolean;
@@ -21,7 +22,7 @@ export function SettingsDrawer({ open, onClose, onLeaveTable, playerName = "Dann
   const setOpponentSpeed = useGameStore((s) => s.setOpponentSpeed);
   const game = useGameStore((s) => s.game);
   const personas = useGameStore((s) => s.personas);
-  const hand = game.round.hands[0] ?? [];
+  const hand = organizeHandKeys(game.round.hands[0] ?? []);
 
   if (!open) return null;
 

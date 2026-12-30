@@ -160,3 +160,58 @@ export function splitMathTotal(mathLine: string): { expression: string; total: s
   if (ix === -1) return { expression: mathLine, total: "" };
   return { expression: mathLine.slice(0, ix + 3), total: mathLine.slice(ix + 3) };
 }
+
+export type PadTabLine = {
+  text: string;
+  ruled: boolean;
+};
+
+/** Running pad: first score, then each later round added under the new total. */
+export function padRunningTab(roundScores: number[]): PadTabLine[] {
+  if (roundScores.length === 0) return [];
+  const lines: PadTabLine[] = [{ text: String(roundScores[0]), ruled: false }];
+  let running = roundScores[0] ?? 0;
+  for (let i = 1; i < roundScores.length; i++) {
+    const add = roundScores[i] ?? 0;
+    running += add;
+    lines.push({ text: add < 0 ? String(add) : `+${add}`, ruled: false });
+    lines.push({ text: String(running), ruled: true });
+  }
+  return lines;
+}
+
+const ROUND_SCORED = /^Round scored:\s*(.+)$/;
+
+/** Every finished round's score by seat, oldest first, from the match log. */
+export function roundScoresFromLog(log: string[], seatCount: number): number[][] {
+  const rounds: number[][] = [];
+  for (const line of log) {
+    const match = ROUND_SCORED.exec(line);
+    if (!match) continue;
+    const scores = match[1].split(",").map((part) => Number(part.trim()));
+    if (scores.length !== seatCount || scores.some((score) => !Number.isFinite(score))) continue;
+    rounds.push(scores);
+  }
+  return rounds;
+}
+
+/** Use the match log when it has round scores, otherwise rebuild a short tab from the current review. */
+export function roundScoreHistory(
+  log: string[],
+  seats: SeatRoundReview[],
+  totals: number[],
+): number[][] {
+  const fromLog = roundScoresFromLog(log, totals.length);
+  if (fromLog.length > 0) return fromLog;
+  if (seats.length === 0) return [];
+  const thisRound = totals.map((_, seat) => seats.find((row) => row.seat === seat)?.total ?? 0);
+  const previous = totals.map((total, seat) => total - (thisRound[seat] ?? 0));
+  if (previous.every((score) => score === 0)) return [thisRound];
+  return [previous, thisRound];
+}
+
+/** Column header letter, such as D, S, or J. */
+export function padColumnHeader(name: string): string {
+  const letter = name.trim().charAt(0);
+  return letter ? letter.toUpperCase() : "?";
+}

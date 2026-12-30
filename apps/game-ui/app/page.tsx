@@ -11,7 +11,6 @@ const DEFAULT_PLAYER_NAME = "Danny";
 export default function HomePage() {
   const [screen, setScreen] = useState<"home" | "scenes" | "players" | "about" | "rules" | "game">("home");
   const [playerName, setPlayerName] = useState(DEFAULT_PLAYER_NAME);
-  const [dialogueReady, setDialogueReady] = useState(false);
   const startGame = useGameStore((s) => s.startGame);
   const leaveTable = useGameStore((s) => s.leaveTable);
   const hasHydrated = useGameStore((s) => s.hasHydrated);
@@ -28,9 +27,7 @@ export default function HomePage() {
     void Promise.resolve(useGameStore.persist.rehydrate()).then(() => {
       if (useGameStore.persist.hasHydrated()) finish();
     });
-    void loadDialogueCatalog().finally(() => {
-      if (!cancelled) setDialogueReady(true);
-    });
+    void loadDialogueCatalog();
     return () => {
       cancelled = true;
       unsub();
@@ -42,7 +39,7 @@ export default function HomePage() {
     setScreen("game");
   };
 
-  if (!hasHydrated || !dialogueReady) {
+  if (!hasHydrated) {
     return <main className="min-h-screen" />;
   }
 
